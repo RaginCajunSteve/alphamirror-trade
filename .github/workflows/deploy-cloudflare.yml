@@ -21,7 +21,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: node workers/lowest-cost/test.mjs
+      - run: node --experimental-strip-types tests/auth-and-mirrors.test.mjs
+      - run: node --experimental-strip-types tests/leaderboard-cache.test.mjs
+
   deploy-main-app:
+    needs: checks
     if: github.event.inputs.deploy_main != 'false'
     runs-on: ubuntu-latest
     steps:
@@ -48,6 +63,7 @@ jobs:
           # NEXT_PUBLIC_APP_URL is already in wrangler.jsonc
 
   deploy-background-workers:
+    needs: checks
     if: github.event.inputs.deploy_background == 'true' || (github.event_name == 'push' && contains(github.event.head_commit.modified, 'workers/'))
     runs-on: ubuntu-latest
     steps:

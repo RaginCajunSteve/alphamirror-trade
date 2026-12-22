@@ -4,7 +4,7 @@ import path from "path";
 const DATA_DIR = path.join(process.cwd(), "data");
 
 export async function readDataJson<T>(filename: string, fallback: T): Promise<T> {
-  const kv = await getKv();
+  const { kv } = await getDataContext();
   if (kv) {
     const row = await kv.get(filename, "json");
     return (row as T) ?? fallback;
@@ -20,7 +20,7 @@ export async function readDataJson<T>(filename: string, fallback: T): Promise<T>
 }
 
 export async function writeDataJson<T>(filename: string, data: T): Promise<void> {
-  const kv = await getKv();
+  const { kv } = await getDataContext();
   if (kv) {
     await kv.put(filename, JSON.stringify(data));
     return;
@@ -34,17 +34,20 @@ export async function writeDataJson<T>(filename: string, data: T): Promise<void>
   );
 }
 
-type KvBinding = {
+export type KvBinding = {
   get(key: string, type: "json"): Promise<unknown>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, options?: { expirationTtl: number }): Promise<void>;
 };
 
-async function getKv(): Promise<KvBinding | null> {
+export async function getDataContext() {
   try {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const { env } = await getCloudflareContext({ async: true });
-    return (env as { DATA_KV?: KvBinding }).DATA_KV ?? null;
+    const { env, ctx } = await getCloudflareContext({ async: true });
+    return {
+      kv: (env as { DATA_KV?: KvBinding }).DATA_KV,
+      waitUntil: ctx?.waitUntil?.bind(ctx),
+    };
   } catch {
-    return null;
+    return { kv: undefined };
   }
 }
