@@ -4,7 +4,8 @@
   "main": "cloudflare-lowest-cost-keeper.js",
   "compatibility_date": "2026-06-21",
   "vars": {
-    "HELIUS_WEBHOOK_ID": "971e2e77-8061-40a2-8042-458bdef630fd"
+    "HELIUS_WEBHOOK_ID": "971e2e77-8061-40a2-8042-458bdef630fd",
+    "HELIUS_ENABLE_Z2_FALLBACK": "true"
   },
   "d1_databases": [{
     "binding": "DB",
@@ -19,6 +20,10 @@
     { "pattern": "alphamirror.trade/solana-webhook*", "zone_name": "alphamirror.trade" },
     { "pattern": "alphamirror.trade/solana-rpc*", "zone_name": "alphamirror.trade" },
     { "pattern": "alphamirror.trade/solana-mirrors*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/solana-wallet*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/solana-priority-fee*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/solana-swap*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/solana-send*", "zone_name": "alphamirror.trade" },
     { "pattern": "alphamirror.trade/ops/helius-sync*", "zone_name": "alphamirror.trade" }
   ],
   "triggers": { "crons": ["*/3 * * * *"] }

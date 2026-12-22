@@ -4,6 +4,12 @@ import { WalletGate } from "@/components/WalletGate";
 import { solanaWallet, useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import React, { useEffect, useState, useCallback } from 'react';
 import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
+import {
+  fetchSolanaWalletOverview,
+  type SolanaPriorityLevel,
+  type SolanaSwapProvider,
+  type SolanaWalletOverview,
+} from '@/lib/lowest-cost/jupiter-client';
 import { executeSolanaMirror } from '@/lib/lowest-cost/solana-client';
 
 import type { PendingMirror, SolanaMirror, SolanaWallet, WalletWindow } from '@/lib/lowest-cost/types';
@@ -19,6 +25,13 @@ const MINT_LABELS: Record<string, string> = {
 function formatMint(mint?: string | null): string {
   if (!mint) return '—';
   return MINT_LABELS[mint] || `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+}
+
+function formatUsd(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  return value >= 1000
+    ? `${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+    : `${value.toFixed(2)}`;
 }
 
 type PanelProps = { userId?: string; walletProvider?: Eip1193Provider | SolanaWallet };
@@ -48,6 +61,32 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
   const [mirrorMsg, setMirrorMsg] = useState<string | null>(null);
   const [mirrorErr, setMirrorErr] = useState<string | null>(null);
   const [deletingSolanaId, setDeletingSolanaId] = useState<SolanaMirror['id'] | null>(null);
+  const [solanaProvider, setSolanaProvider] = useState<SolanaSwapProvider>('auto');
+  const [solanaPriority, setSolanaPriority] = useState<SolanaPriorityLevel>('medium');
+  const [inspectedAddress, setInspectedAddress] = useState<string | null>(null);
+  const [walletOverview, setWalletOverview] = useState<SolanaWalletOverview | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletErr, setWalletErr] = useState<string | null>(null);
+
+  const handleInspectSolanaWallet = async (address: string) => {
+    if (inspectedAddress === address && walletOverview && !walletErr) {
+      setInspectedAddress(null);
+      setWalletOverview(null);
+      return;
+    }
+    setInspectedAddress(address);
+    setWalletLoading(true);
+    setWalletErr(null);
+    try {
+      const data = await fetchSolanaWalletOverview(address);
+      setWalletOverview(data);
+    } catch (err) {
+      setWalletOverview(null);
+      setWalletErr(err instanceof Error ? err.message : 'Failed to read Solana wallet via Helius');
+    } finally {
+      setWalletLoading(false);
+    }
+  };
 
   const fetchPendings = useCallback(async () => {
     if (!userId) return;
@@ -216,8 +255,12 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         }
         const { Connection } = await import('@solana/web3.js');
         const conn = new Connection(window.location.origin + '/solana-rpc', 'confirmed');
-        const sig = await executeSolanaMirror(p, solWallet, {}, conn);
-        alert(`Solana mirror sent: ${sig}`);
+        const res = await executeSolanaMirror(p, solWallet, {}, conn, {
+          provider: solanaProvider,
+          priorityLevel: solanaPriority,
+          useSender: true,
+        });
+        alert(`Solana mirror sent via ${res.provider.toUpperCase()} (${res.route}): ${res.signature}`);
       }
       await fetchPendings();
     } catch (err) {
@@ -243,9 +286,20 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
 
       {userId && (
         <div className="rounded-lg border border-border/60 bg-surface-2 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold">Tracked Solana Wallets (Helius Webhook Auto-Sync)</h4>
-            <span className="text-xs text-muted">{solanaMirrors.filter((m) => m.active).length} active</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold">Tracked Solana Wallets (Helius Webhook + Wallet API)</h4>
+            <div className="flex items-center gap-2 text-xs">
+              {SOLANA_ADDR_RE.test(userId) && (
+                <button
+                  type="button"
+                  onClick={() => handleInspectSolanaWallet(userId)}
+                  className="rounded border border-border px-2 py-0.5 text-xs hover:border-accent"
+                >
+                  {inspectedAddress === userId ? 'Hide My Wallet' : 'Inspect My Wallet'}
+                </button>
+              )}
+              <span className="text-muted">{solanaMirrors.filter((m) => m.active).length} active</span>
+            </div>
           </div>
 
           <form onSubmit={handleAddSolanaMirror} className="grid gap-2 sm:grid-cols-12">
@@ -319,6 +373,13 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => handleInspectSolanaWallet(m.alphaWallet)}
+                      className="rounded border border-border px-2 py-0.5 text-xs hover:border-accent"
+                    >
+                      {inspectedAddress === m.alphaWallet ? 'Hide' : 'Inspect'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleToggleSolanaMirror(m)}
                       className="rounded border border-border px-2 py-0.5 text-xs hover:border-accent"
                     >
@@ -339,14 +400,128 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
           ) : (
             <p className="text-xs text-muted">No Solana wallets tracked yet. Add any base58 Solana wallet above to start receiving Helius swap alerts.</p>
           )}
+
+          {inspectedAddress && (
+            <div className="rounded-lg border border-accent/30 bg-surface p-3 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-mono text-foreground">
+                  Helius Wallet Read: {inspectedAddress.slice(0, 6)}…{inspectedAddress.slice(-6)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedAddress(null);
+                    setWalletOverview(null);
+                    setWalletErr(null);
+                  }}
+                  className="text-muted underline hover:text-foreground"
+                >
+                  Close
+                </button>
+              </div>
+              {walletLoading && <p className="text-muted">Loading SOL balance, SPL tokens &amp; recent swaps via Helius…</p>}
+              {walletErr && <p role="alert" className="text-red-400">{walletErr}</p>}
+              {!walletLoading && walletOverview && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap gap-4">
+                    <div>
+                      <span className="text-muted">SOL:</span>{' '}
+                      <span className="font-medium">{walletOverview.solBalance.toFixed(4)}</span>
+                      {walletOverview.solUsdValue !== null && (
+                        <span className="text-muted"> ({formatUsd(walletOverview.solUsdValue)})</span>
+                      )}
+                    </div>
+                    {walletOverview.totalUsdValue !== null && (
+                      <div>
+                        <span className="text-muted">Total USD:</span>{' '}
+                        <span className="font-medium">{formatUsd(walletOverview.totalUsdValue)}</span>
+                      </div>
+                    )}
+                    <span className="text-muted">via Helius {walletOverview.source === 'das' ? 'DAS' : 'Wallet API'}</span>
+                  </div>
+
+                  {walletOverview.tokens.length > 0 && (
+                    <div>
+                      <p className="text-muted mb-1">Top SPL Holdings:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {walletOverview.tokens.slice(0, 6).map((t) => (
+                          <span key={t.mint} className="rounded bg-surface-2 px-2 py-0.5 font-mono">
+                            {t.symbol} {t.balance < 0.01 ? t.balance.toExponential(2) : t.balance.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                            {t.usdValue !== null ? ` (${formatUsd(t.usdValue)})` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-muted mb-1">Recent Parsed Swaps (Helius Enhanced Tx):</p>
+                    {walletOverview.recentSwaps.length > 0 ? (
+                      <div className="space-y-1">
+                        {walletOverview.recentSwaps.slice(0, 5).map((s) => (
+                          <div key={s.signature} className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface-2 px-2 py-1">
+                            <span>
+                              <span className="font-medium">{s.source}</span>{' '}
+                              {s.tokenIn && s.tokenOut ? (
+                                <span>{formatMint(s.tokenIn)} → {formatMint(s.tokenOut)}</span>
+                              ) : (
+                                <span className="text-muted">{s.description || 'Swap'}</span>
+                              )}
+                            </span>
+                            <a
+                              href={`https://solscan.io/tx/${s.signature}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-mono text-accent underline"
+                            >
+                              {s.signature.slice(0, 8)}…
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-muted">
+                        {walletOverview.swapsUnavailable ? 'Recent swaps temporarily unavailable.' : 'No recent swaps found.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {userId && hasPendings && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-medium text-accent">Pending mirrors ready for you</span>
-            <button onClick={fetchPendings} className="text-xs underline">Refresh</button>
+            <div className="flex items-center gap-2 text-xs">
+              <label className="text-muted">
+                Route:{' '}
+                <select
+                  value={solanaProvider}
+                  onChange={(e) => setSolanaProvider(e.target.value as SolanaSwapProvider)}
+                  className="rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-foreground"
+                >
+                  <option value="auto">Auto (Jupiter → DFlow)</option>
+                  <option value="jupiter">Jupiter</option>
+                  <option value="dflow">DFlow</option>
+                </select>
+              </label>
+              <label className="text-muted">
+                Fee:{' '}
+                <select
+                  value={solanaPriority}
+                  onChange={(e) => setSolanaPriority(e.target.value as SolanaPriorityLevel)}
+                  className="rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-foreground"
+                >
+                  <option value="medium">Helius Medium</option>
+                  <option value="high">Helius High</option>
+                </select>
+              </label>
+              <button onClick={fetchPendings} className="underline">Refresh</button>
+            </div>
           </div>
           {pendings.map((p, idx) => {
             const alpha = p.alpha_wallet || p.alphaWallet || '';

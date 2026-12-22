@@ -1,14 +1,157 @@
 /**
- * Minimal Jupiter Swap v1 client (adapted)
+ * Non-custodial Solana swap, Helius wallet-reading, priority-fee, and Sender client.
+ * All swap transactions are returned unsigned and must be signed client-side by the user's wallet.
  */
 const JUPITER_QUOTE_API = 'https://lite-api.jup.ag/swap/v1/quote';
 const JUPITER_SWAP_API = 'https://lite-api.jup.ag/swap/v1/swap';
+
+export type SolanaSwapProvider = 'auto' | 'jupiter' | 'dflow';
+export type SolanaPriorityLevel = 'low' | 'medium' | 'high' | 'veryHigh';
 
 export interface JupiterQuoteParams {
   inputMint: string;
   outputMint: string;
   amount: string | number;
   slippageBps?: number;
+}
+
+export interface SolanaWalletToken {
+  mint: string;
+  symbol: string;
+  name: string;
+  balance: number;
+  decimals: number;
+  usdValue: number | null;
+  pricePerToken: number | null;
+}
+
+export interface SolanaParsedSwap {
+  signature: string;
+  timestamp: number;
+  source: string;
+  description: string;
+  wallet: string;
+  tokenIn: string | null;
+  amountIn: string | null;
+  tokenOut: string | null;
+  amountOut: string | null;
+}
+
+export interface SolanaWalletOverview {
+  address: string;
+  solBalance: number;
+  solUsdValue: number | null;
+  totalUsdValue: number | null;
+  tokens: SolanaWalletToken[];
+  recentSwaps: SolanaParsedSwap[];
+  source: 'wallet-api' | 'das';
+  swapsUnavailable?: boolean;
+}
+
+export interface SolanaPriorityFeeResponse {
+  recommendedMicroLamports: number;
+  maxLamports: number;
+  levels: Record<SolanaPriorityLevel, number>;
+  priorityLevel: SolanaPriorityLevel;
+  capped: boolean;
+  fallback: boolean;
+}
+
+export interface SolanaSwapBuildParams {
+  inputMint: string;
+  outputMint: string;
+  amount: string | number;
+  slippageBps?: number;
+  userPublicKey?: string;
+  provider?: SolanaSwapProvider;
+  priorityLevel?: SolanaPriorityLevel;
+  action?: 'quote' | 'build';
+}
+
+export interface SolanaSwapResponse {
+  provider: 'jupiter' | 'dflow';
+  fallbackFrom?: string;
+  quote: {
+    inputMint: string;
+    outputMint: string;
+    inAmount: string;
+    outAmount: string;
+    minOutAmount: string;
+    priceImpactPct: string;
+    slippageBps: number;
+  };
+  priorityFee: SolanaPriorityFeeResponse;
+  swapTransaction?: string;
+  lastValidBlockHeight?: number;
+}
+
+export interface SolanaBroadcastResponse {
+  signature: string;
+  route: 'helius-sender' | 'helius-rpc' | 'helius-z2';
+  senderFallbackReason?: string;
+}
+
+export async function fetchSolanaWalletOverview(address: string): Promise<SolanaWalletOverview> {
+  const res = await fetch(`/solana-wallet?address=${encodeURIComponent(address)}`);
+  const data = (await res.json().catch(() => null)) as (SolanaWalletOverview & { error?: string }) | null;
+  if (!res.ok || !data) {
+    throw new Error(data?.error || 'Failed to read Solana wallet via Helius');
+  }
+  return data;
+}
+
+export async function fetchSolanaPriorityFee(
+  priorityLevel: SolanaPriorityLevel = 'medium',
+): Promise<SolanaPriorityFeeResponse> {
+  const res = await fetch(`/solana-priority-fee?level=${encodeURIComponent(priorityLevel)}`);
+  const data = (await res.json().catch(() => null)) as (SolanaPriorityFeeResponse & { error?: string }) | null;
+  if (!res.ok || !data) {
+    throw new Error(data?.error || 'Failed to fetch Solana priority fee');
+  }
+  return data;
+}
+
+export async function requestSolanaSwap(params: SolanaSwapBuildParams): Promise<SolanaSwapResponse> {
+  const res = await fetch('/solana-swap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      inputMint: params.inputMint,
+      outputMint: params.outputMint,
+      amount: String(params.amount),
+      slippageBps: params.slippageBps ?? 100,
+      userPublicKey: params.userPublicKey,
+      provider: params.provider ?? 'auto',
+      priorityLevel: params.priorityLevel ?? 'medium',
+      action: params.action ?? 'build',
+    }),
+  });
+  const data = (await res.json().catch(() => null)) as (SolanaSwapResponse & { error?: string }) | null;
+  if (!res.ok || !data) {
+    throw new Error(data?.error || 'Failed to build Solana swap transaction');
+  }
+  return data;
+}
+
+export async function broadcastSolanaTransaction(
+  signedTransaction: string,
+  options?: { useSender?: boolean; swqosOnly?: boolean; mevProtect?: boolean },
+): Promise<SolanaBroadcastResponse> {
+  const res = await fetch('/solana-send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      signedTransaction,
+      useSender: options?.useSender ?? true,
+      swqosOnly: options?.swqosOnly ?? true,
+      mevProtect: options?.mevProtect ?? false,
+    }),
+  });
+  const data = (await res.json().catch(() => null)) as (SolanaBroadcastResponse & { error?: string }) | null;
+  if (!res.ok || !data?.signature) {
+    throw new Error(data?.error || 'Failed to broadcast Solana transaction');
+  }
+  return data;
 }
 
 export async function getJupiterQuote(params: JupiterQuoteParams): Promise<unknown> {

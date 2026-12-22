@@ -52,11 +52,44 @@ function createBscRequest() {
   };
 }
 __name(createBscRequest, "createBscRequest");
+const HELIUS_STANDARD_RPC_URL = "https://mainnet.helius-rpc.com";
+const HELIUS_Z2_RPC_URL = "https://mainnet.global.z2.helius-rpc.com";
+const HELIUS_SENDER_URL = "https://beta.helius-rpc.com/fast";
+const HELIUS_API_BASE = "https://api.helius.xyz";
+const JUPITER_QUOTE_API = "https://lite-api.jup.ag/swap/v1/quote";
+const JUPITER_SWAP_API = "https://lite-api.jup.ag/swap/v1/swap";
+const DFLOW_ORDER_API = "https://dev-quote-api.dflow.net/order";
+const JUPITER_V6_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const MIN_PRIORITY_MICRO_LAMPORTS = 1_000;
+const MAX_PRIORITY_MICRO_LAMPORTS = 2_000_000;
+const DEFAULT_PRIORITY_MICRO_LAMPORTS = 50_000;
+
 const allowedMethods = new Set([
   "getLatestBlockhash", "getRecentBlockhash", "sendTransaction", "getSignatureStatuses",
   "getTransaction", "getAccountInfo", "getBalance", "getTokenAccountBalance",
-  "getFeeForMessage", "simulateTransaction", "getBlockHeight", "isBlockhashValid", "getSlot"
+  "getFeeForMessage", "simulateTransaction", "getBlockHeight", "isBlockhashValid", "getSlot",
+  "getPriorityFeeEstimate"
 ]);
+
+function getHeliusRpcEndpoints(env) {
+  const preferZ2 = env?.HELIUS_PREFER_Z2 === "true";
+  const primary = preferZ2 ? HELIUS_Z2_RPC_URL : HELIUS_STANDARD_RPC_URL;
+  const secondary = preferZ2 ? HELIUS_STANDARD_RPC_URL : HELIUS_Z2_RPC_URL;
+  if (env?.HELIUS_ENABLE_Z2_FALLBACK === "true" || preferZ2) {
+    return [primary, secondary];
+  }
+  return [primary];
+}
+
+function leaksHeliusSecret(text, rawKey, encodedKey) {
+  return (
+    text.includes(rawKey) ||
+    text.includes(encodedKey) ||
+    text.includes("mainnet.helius-rpc.com") ||
+    text.includes("mainnet.global.z2.helius-rpc.com") ||
+    text.includes("beta.helius-rpc.com")
+  );
+}
 
 function allowedOrigin(origin) {
   if (origin === null) return true;
@@ -101,27 +134,35 @@ async function proxySolana(request, env) {
   }
 
   const failure = () => new Response("RPC unavailable", { status: 502 });
-  try {
-    const key = encodeURIComponent(env.HELIUS_API_KEY);
-    const upstream = await fetch("https://mainnet.helius-rpc.com/?api-key=" + key, {
-      method: "POST",
-      redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (!upstream.ok) return failure();
-    const body = await upstream.text();
-    const rpc = JSON.parse(body);
-    // Inspect decoded strings too, but preserve large integers in the original JSON.
-    for (const text of [body, JSON.stringify(rpc)]) {
-      if (text.includes(env.HELIUS_API_KEY) || text.includes(key) || text.includes("mainnet.helius-rpc.com")) {
-        return failure();
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  const endpoints = getHeliusRpcEndpoints(env);
+  const serialized = JSON.stringify(payload);
+  for (const base of endpoints) {
+    try {
+      const upstream = await fetch(base + "/?api-key=" + key, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/json" },
+        body: serialized
+      });
+      if (!upstream.ok) continue;
+      const body = await upstream.text();
+      const rpc = JSON.parse(body);
+      // Inspect decoded strings too, but preserve large integers in the original JSON.
+      let leaked = false;
+      for (const text of [body, JSON.stringify(rpc)]) {
+        if (leaksHeliusSecret(text, env.HELIUS_API_KEY, key)) {
+          leaked = true;
+          break;
+        }
       }
+      if (leaked) continue;
+      return new Response(body, { headers: { "Content-Type": "application/json" } });
+    } catch {
+      // Try fallback endpoint if configured.
     }
-    return new Response(body, { headers: { "Content-Type": "application/json" } });
-  } catch {
-    return failure();
   }
+  return failure();
 }
 
 const encoder = new TextEncoder();
@@ -388,6 +429,569 @@ async function verifyOpsAuth(request, env) {
 }
 __name(verifyOpsAuth, "verifyOpsAuth");
 
+
+function clampPriorityMicroLamports(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return DEFAULT_PRIORITY_MICRO_LAMPORTS;
+  return Math.max(MIN_PRIORITY_MICRO_LAMPORTS, Math.min(MAX_PRIORITY_MICRO_LAMPORTS, Math.round(num)));
+}
+
+async function callHeliusRpc(env, method, params) {
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  const endpoints = getHeliusRpcEndpoints(env);
+  let lastError = "Helius RPC unavailable";
+  for (const base of endpoints) {
+    try {
+      const res = await fetch(base + "/?api-key=" + key, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: "am-1", method, params }),
+        signal: AbortSignal.timeout(8_000)
+      });
+      if (!res.ok) {
+        lastError = "HTTP " + res.status;
+        continue;
+      }
+      const data = await res.json();
+      return { data, route: base === HELIUS_Z2_RPC_URL ? "helius-z2" : "helius-rpc" };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "Network error";
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function estimateHeliusPriorityFee(env, { accountKeys, priorityLevel = "medium" } = {}) {
+  const fallbackLevels = {
+    low: 10_000,
+    medium: DEFAULT_PRIORITY_MICRO_LAMPORTS,
+    high: 150_000,
+    veryHigh: 500_000
+  };
+  if (!env?.HELIUS_API_KEY) {
+    const pick = fallbackLevels[priorityLevel] || DEFAULT_PRIORITY_MICRO_LAMPORTS;
+    return {
+      recommendedMicroLamports: pick,
+      maxLamports: Math.min(2_000_000, Math.max(10_000, Math.round(pick * 0.4))),
+      levels: fallbackLevels,
+      priorityLevel,
+      capped: false,
+      fallback: true
+    };
+  }
+  const keys = Array.isArray(accountKeys) && accountKeys.length
+    ? accountKeys.filter(k => typeof k === "string" && solanaAddressSchema.safeParse(k).success).slice(0, 12)
+    : [JUPITER_V6_PROGRAM];
+  try {
+    const { data } = await callHeliusRpc(env, "getPriorityFeeEstimate", [{
+      accountKeys: keys.length ? keys : [JUPITER_V6_PROGRAM],
+      options: { includeAllPriorityFeeLevels: true }
+    }]);
+    const raw = data?.result?.priorityFeeLevels;
+    if (!raw || typeof raw !== "object") throw new Error("No priority fee levels");
+    const levels = {
+      low: clampPriorityMicroLamports(raw.low || 10_000),
+      medium: clampPriorityMicroLamports(raw.medium || DEFAULT_PRIORITY_MICRO_LAMPORTS),
+      high: clampPriorityMicroLamports(raw.high || 150_000),
+      veryHigh: clampPriorityMicroLamports(raw.veryHigh || 500_000)
+    };
+    const chosenRaw = Number(raw[priorityLevel] ?? raw.medium ?? DEFAULT_PRIORITY_MICRO_LAMPORTS);
+    const chosen = levels[priorityLevel] ?? levels.medium;
+    const capped = Number.isFinite(chosenRaw) && chosenRaw > MAX_PRIORITY_MICRO_LAMPORTS;
+    // Approximate max lamports for a ~250k-400k CU swap, capped at 0.005 SOL (5_000_000 lamports)
+    const maxLamports = Math.min(5_000_000, Math.max(25_000, Math.round((chosen * 400_000) / 1_000_000)));
+    return {
+      recommendedMicroLamports: chosen,
+      maxLamports,
+      levels,
+      priorityLevel,
+      capped,
+      fallback: false
+    };
+  } catch {
+    const pick = fallbackLevels[priorityLevel] || DEFAULT_PRIORITY_MICRO_LAMPORTS;
+    return {
+      recommendedMicroLamports: pick,
+      maxLamports: Math.min(2_000_000, Math.max(25_000, Math.round((pick * 400_000) / 1_000_000))),
+      levels: fallbackLevels,
+      priorityLevel,
+      capped: false,
+      fallback: true
+    };
+  }
+}
+
+async function handleSolanaPriorityFee(request, env) {
+  if (request.method !== "GET" && request.method !== "POST") {
+    return new Response("GET or POST required", { status: 405 });
+  }
+  if (!allowedOrigin(request.headers.get("Origin"))) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  if (!env.HELIUS_API_KEY) {
+    return Response.json({ error: "Solana RPC unavailable" }, { status: 503 });
+  }
+  let accountKeys = [];
+  let priorityLevel = "medium";
+  if (request.method === "GET") {
+    const url = new URL(request.url);
+    const level = url.searchParams.get("level");
+    if (level && ["low", "medium", "high", "veryHigh"].includes(level)) priorityLevel = level;
+    const accountsParam = url.searchParams.get("accounts");
+    if (accountsParam) accountKeys = accountsParam.split(",").map(s => s.trim()).filter(Boolean);
+  } else {
+    const body = await request.json().catch(() => ({}));
+    if (body && typeof body === "object") {
+      if (["low", "medium", "high", "veryHigh"].includes(body.priorityLevel)) {
+        priorityLevel = body.priorityLevel;
+      }
+      if (Array.isArray(body.accountKeys)) accountKeys = body.accountKeys;
+    }
+  }
+  const estimate = await estimateHeliusPriorityFee(env, { accountKeys, priorityLevel });
+  return Response.json(estimate, {
+    headers: { "Cache-Control": "public, max-age=5" }
+  });
+}
+
+function summarizeEnhancedSwap(ev, walletAddress) {
+  const parsed = parseSolana(ev);
+  return {
+    signature: typeof ev?.signature === "string" ? ev.signature : "",
+    timestamp: Number(ev?.timestamp) || 0,
+    source: typeof ev?.source === "string" ? ev.source : "SOLANA",
+    description: typeof ev?.description === "string" ? ev.description.slice(0, 180) : "",
+    wallet: parsed?.wallet || walletAddress,
+    tokenIn: parsed?.tokenIn || null,
+    amountIn: parsed?.amountIn || null,
+    tokenOut: parsed?.tokenOut || null,
+    amountOut: parsed?.amountOut || null
+  };
+}
+
+async function fetchWalletBalances(address, env) {
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  // Primary: Helius Wallet API v1 balances (includes SOL + SPL tokens + USD values)
+  try {
+    const res = await fetch(
+      HELIUS_API_BASE + "/v1/wallet/" + encodeURIComponent(address) + "/balances?api-key=" + key + "&limit=20",
+      {
+        headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+        signal: AbortSignal.timeout(6_500)
+      }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const rawBalances = Array.isArray(data?.balances) ? data.balances : [];
+      let solBalance = 0;
+      let solUsdValue = null;
+      const tokens = [];
+      let totalUsdValue = 0;
+      let hasUsd = false;
+      for (const b of rawBalances) {
+        const mint = String(b?.mint || "");
+        const balance = Number(b?.balance) || 0;
+        const usd = typeof b?.usdValue === "number" && Number.isFinite(b.usdValue) ? b.usdValue : null;
+        if (usd !== null) {
+          totalUsdValue += usd;
+          hasUsd = true;
+        }
+        if (mint === "So11111111111111111111111111111111111111111" || mint === "So11111111111111111111111111111111111111112" || b?.symbol === "SOL") {
+          solBalance += balance;
+          if (usd !== null) solUsdValue = (solUsdValue || 0) + usd;
+        } else if (balance > 0) {
+          tokens.push({
+            mint,
+            symbol: typeof b?.symbol === "string" && b.symbol ? b.symbol : mint.slice(0, 4) + "…" + mint.slice(-4),
+            name: typeof b?.name === "string" ? b.name : "",
+            balance,
+            decimals: Number(b?.decimals) || 0,
+            usdValue: usd,
+            pricePerToken: typeof b?.pricePerToken === "number" && Number.isFinite(b.pricePerToken) ? b.pricePerToken : null
+          });
+        }
+      }
+      tokens.sort((a, b) => (b.usdValue ?? -1) - (a.usdValue ?? -1) || b.balance - a.balance);
+      return {
+        solBalance,
+        solUsdValue,
+        totalUsdValue: hasUsd ? totalUsdValue : null,
+        tokens: tokens.slice(0, 12),
+        source: "wallet-api"
+      };
+    }
+  } catch {
+    // Fall back to Helius DAS getAssetsByOwner
+  }
+
+  // Fallback: Helius DAS getAssetsByOwner
+  const { data } = await callHeliusRpc(env, "getAssetsByOwner", {
+    ownerAddress: address,
+    page: 1,
+    limit: 25,
+    displayOptions: { showFungible: true, showNativeBalance: true }
+  });
+  const result = data?.result || {};
+  const native = result.nativeBalance || {};
+  const lamports = Number(native.lamports) || 0;
+  const solBalance = lamports / 1e9;
+  const solUsdValue = typeof native.total_price === "number" ? native.total_price : null;
+  let totalUsdValue = solUsdValue ?? 0;
+  let hasUsd = solUsdValue !== null;
+  const tokens = [];
+  for (const item of Array.isArray(result.items) ? result.items : []) {
+    const info = item?.token_info;
+    if (!info) continue;
+    const decimals = Number(info.decimals) || 0;
+    const rawAmt = Number(info.balance) || 0;
+    const balance = decimals > 0 ? rawAmt / Math.pow(10, decimals) : rawAmt;
+    if (balance <= 0) continue;
+    const usd = typeof info.price_info?.total_price === "number" ? info.price_info.total_price : null;
+    if (usd !== null) {
+      totalUsdValue += usd;
+      hasUsd = true;
+    }
+    const mint = String(item?.id || "");
+    const meta = item?.content?.metadata || {};
+    tokens.push({
+      mint,
+      symbol: info.symbol || meta.symbol || (mint ? mint.slice(0, 4) + "…" + mint.slice(-4) : "SPL"),
+      name: meta.name || "",
+      balance,
+      decimals,
+      usdValue: usd,
+      pricePerToken: typeof info.price_info?.price_per_token === "number" ? info.price_info.price_per_token : null
+    });
+  }
+  tokens.sort((a, b) => (b.usdValue ?? -1) - (a.usdValue ?? -1) || b.balance - a.balance);
+  return {
+    solBalance,
+    solUsdValue,
+    totalUsdValue: hasUsd ? totalUsdValue : null,
+    tokens: tokens.slice(0, 12),
+    source: "das"
+  };
+}
+
+async function fetchRecentSwaps(address, env) {
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  try {
+    const res = await fetch(
+      HELIUS_API_BASE + "/v0/addresses/" + encodeURIComponent(address) + "/transactions?api-key=" + key + "&type=SWAP&limit=10",
+      {
+        headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+        signal: AbortSignal.timeout(6_000)
+      }
+    );
+    if (!res.ok) return { swaps: [], unavailable: true };
+    const list = await res.json();
+    if (!Array.isArray(list)) return { swaps: [], unavailable: false };
+    return {
+      swaps: list.slice(0, 10).map(ev => summarizeEnhancedSwap(ev, address)).filter(s => s.signature),
+      unavailable: false
+    };
+  } catch {
+    return { swaps: [], unavailable: true };
+  }
+}
+
+async function handleSolanaWallet(request, env) {
+  if (request.method !== "GET") return new Response("GET required", { status: 405 });
+  if (!allowedOrigin(request.headers.get("Origin"))) return new Response("Forbidden", { status: 403 });
+  if (!env.HELIUS_API_KEY) return Response.json({ error: "Helius API key unavailable" }, { status: 503 });
+
+  const url = new URL(request.url);
+  const address = (url.searchParams.get("address") || "").trim();
+  if (!solanaAddressSchema.safeParse(address).success) {
+    return Response.json({ error: "Invalid Solana address (expected base58 public key)." }, { status: 400 });
+  }
+
+  try {
+    const [balances, swapRes] = await Promise.all([
+      fetchWalletBalances(address, env),
+      fetchRecentSwaps(address, env)
+    ]);
+    return Response.json({
+      address,
+      solBalance: balances.solBalance,
+      solUsdValue: balances.solUsdValue,
+      totalUsdValue: balances.totalUsdValue,
+      tokens: balances.tokens,
+      recentSwaps: swapRes.swaps,
+      source: balances.source,
+      swapsUnavailable: swapRes.unavailable
+    }, {
+      headers: { "Cache-Control": "public, max-age=15" }
+    });
+  } catch {
+    return Response.json({ error: "Failed to read Solana wallet via Helius" }, { status: 502 });
+  }
+}
+
+const solanaSwapSchema = z.object({
+  inputMint: solanaAddressSchema,
+  outputMint: solanaAddressSchema,
+  amount: z.union([z.string().regex(/^[1-9]\d*$/), z.number().int().positive()]).transform(String),
+  slippageBps: z.number().int().min(1).max(5000).optional().default(100),
+  userPublicKey: solanaAddressSchema.optional(),
+  provider: z.enum(["auto", "jupiter", "dflow"]).optional().default("auto"),
+  priorityLevel: z.enum(["low", "medium", "high", "veryHigh"]).optional().default("medium"),
+  action: z.enum(["quote", "build"]).optional().default("build")
+}).strict();
+
+async function quoteAndBuildJupiter({ inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee }) {
+  const qUrl = new URL(JUPITER_QUOTE_API);
+  qUrl.searchParams.set("inputMint", inputMint);
+  qUrl.searchParams.set("outputMint", outputMint);
+  qUrl.searchParams.set("amount", amount);
+  qUrl.searchParams.set("slippageBps", String(slippageBps));
+
+  const qRes = await fetch(qUrl.toString(), {
+    headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+    signal: AbortSignal.timeout(8_000)
+  });
+  if (!qRes.ok) throw new Error("Jupiter quote failed (" + qRes.status + ")");
+  const quoteResponse = await qRes.json();
+
+  const normalizedQuote = {
+    inputMint: quoteResponse.inputMint || inputMint,
+    outputMint: quoteResponse.outputMint || outputMint,
+    inAmount: String(quoteResponse.inAmount || amount),
+    outAmount: String(quoteResponse.outAmount || "0"),
+    minOutAmount: String(quoteResponse.otherAmountThreshold || quoteResponse.outAmount || "0"),
+    priceImpactPct: String(quoteResponse.priceImpactPct ?? "0"),
+    slippageBps
+  };
+
+  if (action === "quote") {
+    return { provider: "jupiter", quote: normalizedQuote, priorityFee };
+  }
+
+  const sRes = await fetch(JUPITER_SWAP_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify({
+      quoteResponse,
+      userPublicKey,
+      wrapAndUnwrapSol: true,
+      dynamicComputeUnitLimit: true,
+      prioritizationFeeLamports: {
+        priorityLevelWithMaxLamports: {
+          maxLamports: priorityFee.maxLamports,
+          priorityLevel: priorityFee.priorityLevel === "low" ? "medium" : priorityFee.priorityLevel
+        }
+      }
+    }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!sRes.ok) throw new Error("Jupiter swap build failed (" + sRes.status + ")");
+  const built = await sRes.json();
+  const swapTransaction = built.swapTransaction || built.swap_transaction;
+  if (typeof swapTransaction !== "string" || !swapTransaction) {
+    throw new Error("Jupiter returned no unsigned swap transaction");
+  }
+  return {
+    provider: "jupiter",
+    quote: normalizedQuote,
+    priorityFee,
+    swapTransaction,
+    lastValidBlockHeight: Number(built.lastValidBlockHeight) || undefined
+  };
+}
+
+async function quoteAndBuildDFlow({ inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee }) {
+  const url = new URL(DFLOW_ORDER_API);
+  url.searchParams.set("inputMint", inputMint);
+  url.searchParams.set("outputMint", outputMint);
+  url.searchParams.set("amount", amount);
+  url.searchParams.set("slippageBps", String(slippageBps));
+  if (action !== "quote" && userPublicKey) {
+    url.searchParams.set("userPublicKey", userPublicKey);
+  }
+  const res = await fetch(url.toString(), {
+    headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!res.ok) throw new Error("DFlow order failed (" + res.status + ")");
+  const data = await res.json();
+  const normalizedQuote = {
+    inputMint: data.inputMint || inputMint,
+    outputMint: data.outputMint || outputMint,
+    inAmount: String(data.inAmount || amount),
+    outAmount: String(data.outAmount || "0"),
+    minOutAmount: String(data.minOutAmount || data.otherAmountThreshold || data.outAmount || "0"),
+    priceImpactPct: String(data.priceImpactPct ?? "0"),
+    slippageBps
+  };
+  if (action === "quote") {
+    return { provider: "dflow", quote: normalizedQuote, priorityFee };
+  }
+  const swapTransaction = data.transaction || data.swapTransaction;
+  if (typeof swapTransaction !== "string" || !swapTransaction) {
+    throw new Error("DFlow returned no unsigned swap transaction");
+  }
+  return {
+    provider: "dflow",
+    quote: normalizedQuote,
+    priorityFee,
+    swapTransaction,
+    lastValidBlockHeight: Number(data.lastValidBlockHeight) || undefined
+  };
+}
+
+async function handleSolanaSwap(request, env) {
+  if (request.method !== "POST") return new Response("POST required", { status: 405 });
+  if (!allowedOrigin(request.headers.get("Origin"))) return new Response("Forbidden", { status: 403 });
+
+  const raw = await request.json().catch(() => null);
+  const parsed = solanaSwapSchema.safeParse(raw);
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid Solana swap request." }, { status: 400 });
+  }
+  const { inputMint, outputMint, amount, slippageBps, userPublicKey, provider, priorityLevel, action } = parsed.data;
+  if (inputMint === outputMint) {
+    return Response.json({ error: "inputMint and outputMint must differ." }, { status: 400 });
+  }
+  if (action === "build" && !userPublicKey) {
+    return Response.json({ error: "userPublicKey is required to build an unsigned swap transaction." }, { status: 400 });
+  }
+
+  const priorityFee = await estimateHeliusPriorityFee(env, {
+    accountKeys: [JUPITER_V6_PROGRAM, inputMint, outputMint],
+    priorityLevel
+  });
+
+  const args = { inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee };
+  try {
+    if (provider === "dflow") {
+      return Response.json(await quoteAndBuildDFlow(args), { headers: { "Cache-Control": "no-store" } });
+    }
+    if (provider === "jupiter") {
+      return Response.json(await quoteAndBuildJupiter(args), { headers: { "Cache-Control": "no-store" } });
+    }
+    // provider === "auto": try Jupiter first, fall back to DFlow
+    try {
+      return Response.json(await quoteAndBuildJupiter(args), { headers: { "Cache-Control": "no-store" } });
+    } catch {
+      const fallbackResult = await quoteAndBuildDFlow(args);
+      return Response.json({ ...fallbackResult, fallbackFrom: "jupiter" }, { headers: { "Cache-Control": "no-store" } });
+    }
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Failed to prepare Solana swap" },
+      { status: 502 }
+    );
+  }
+}
+
+const solanaSendSchema = z.object({
+  signedTransaction: z.string().min(32).max(48_000),
+  useSender: z.boolean().optional().default(true),
+  swqosOnly: z.boolean().optional().default(true),
+  mevProtect: z.boolean().optional().default(false)
+}).strict();
+
+const solanaSigSchema = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,96}$/);
+
+async function handleSolanaSend(request, env) {
+  if (!allowedOrigin(request.headers.get("Origin"))) return new Response("Forbidden", { status: 403 });
+  if (!env.HELIUS_API_KEY) return Response.json({ error: "Helius API key unavailable" }, { status: 503 });
+
+  if (request.method === "GET") {
+    const url = new URL(request.url);
+    const signature = (url.searchParams.get("signature") || "").trim();
+    if (!solanaSigSchema.safeParse(signature).success) {
+      return Response.json({ error: "Invalid Solana transaction signature." }, { status: 400 });
+    }
+    try {
+      const { data, route } = await callHeliusRpc(env, "getSignatureStatuses", [
+        [signature],
+        { searchTransactionHistory: true }
+      ]);
+      const status = data?.result?.value?.[0] || null;
+      return Response.json({
+        signature,
+        confirmationStatus: status?.confirmationStatus || null,
+        err: status?.err || null,
+        slot: status?.slot || null,
+        route
+      }, { headers: { "Cache-Control": "no-store" } });
+    } catch {
+      return Response.json({ error: "Failed to check Solana signature status" }, { status: 502 });
+    }
+  }
+
+  if (request.method !== "POST") return new Response("GET or POST required", { status: 405 });
+  const raw = await request.json().catch(() => null);
+  const parsed = solanaSendSchema.safeParse(raw);
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid signedTransaction payload." }, { status: 400 });
+  }
+
+  const { signedTransaction, useSender, swqosOnly, mevProtect } = parsed.data;
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  let senderFallbackReason = null;
+
+  if (useSender) {
+    const params = new URLSearchParams();
+    params.set("api-key", env.HELIUS_API_KEY);
+    if (swqosOnly) params.set("swqos_only", "true");
+    if (mevProtect) params.set("mev-protect", "true");
+    try {
+      const senderRes = await fetch(HELIUS_SENDER_URL + "?" + params.toString(), {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "am-sender-1",
+          method: "sendTransaction",
+          params: [signedTransaction, { encoding: "base64", skipPreflight: true, maxRetries: 0 }]
+        }),
+        signal: AbortSignal.timeout(6_000)
+      });
+      if (senderRes.ok) {
+        const body = await senderRes.json();
+        if (typeof body?.result === "string" && body.result) {
+          return Response.json({
+            signature: body.result,
+            route: "helius-sender"
+          }, { headers: { "Cache-Control": "no-store" } });
+        }
+        senderFallbackReason = body?.error?.message ? String(body.error.message).slice(0, 120) : "Sender rejected transaction";
+      } else {
+        senderFallbackReason = "Sender HTTP " + senderRes.status;
+      }
+    } catch {
+      senderFallbackReason = "Sender unreachable";
+    }
+    if (senderFallbackReason && leaksHeliusSecret(senderFallbackReason, env.HELIUS_API_KEY, key)) {
+      senderFallbackReason = "Sender fallback triggered";
+    }
+  }
+
+  // Fallback to standard Helius RPC (with Z2 fallback when enabled)
+  try {
+    const { data, route } = await callHeliusRpc(env, "sendTransaction", [
+      signedTransaction,
+      { encoding: "base64", skipPreflight: true, maxRetries: 2 }
+    ]);
+    if (typeof data?.result === "string" && data.result) {
+      return Response.json({
+        signature: data.result,
+        route,
+        ...(senderFallbackReason ? { senderFallbackReason } : {})
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const rpcErr = data?.error?.message ? String(data.error.message) : "Transaction rejected by Solana RPC";
+    const safeErr = leaksHeliusSecret(rpcErr, env.HELIUS_API_KEY, key) ? "Transaction rejected by Solana RPC" : rpcErr;
+    return Response.json({ error: safeErr }, { status: 400 });
+  } catch {
+    return Response.json({ error: "Failed to broadcast Solana transaction" }, { status: 502 });
+  }
+}
+
 async function handleSolanaMirrors(request, env) {
   if (!["GET", "POST", "PATCH", "DELETE"].includes(request.method)) {
     return new Response("Method not allowed", { status: 405 });
@@ -560,6 +1164,10 @@ var cloudflare_lowest_cost_keeper_default = {
     const url = new URL(request.url);
     if (url.pathname === "/solana-rpc") return proxySolana(request, env);
     if (url.pathname === "/solana-mirrors") return handleSolanaMirrors(request, env);
+    if (url.pathname === "/solana-wallet") return handleSolanaWallet(request, env);
+    if (url.pathname === "/solana-priority-fee") return handleSolanaPriorityFee(request, env);
+    if (url.pathname === "/solana-swap") return handleSolanaSwap(request, env);
+    if (url.pathname === "/solana-send") return handleSolanaSend(request, env);
     if (url.pathname === "/ops/helius-sync") {
       if (request.method !== "POST") return new Response("POST required", { status: 405 });
       if (!(await verifyOpsAuth(request, env))) return new Response("Unauthorized", { status: 401 });
@@ -920,6 +1528,8 @@ function calculateScaled(original, caps) {
 __name(calculateScaled, "calculateScaled");
 export {
   buildHeliusWebhookPayload,
+  estimateHeliusPriorityFee,
+  getHeliusRpcEndpoints,
   calculateScaled,
   getTrackedBscAlphas,
   parseCaps,

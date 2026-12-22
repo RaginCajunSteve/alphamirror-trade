@@ -222,5 +222,221 @@ const oldTs = String(Math.floor(Date.now() / 1000) - 120);
 const oldSig = createHmac("sha256", env.SESSION_SECRET).update(`helius-sync:${oldTs}`).digest("base64url");
 assert.equal((await req("/ops/helius-sync", "POST", undefined, { "x-ops-internal-ts": oldTs, "x-ops-internal-sig": oldSig })).status, 401);
 
+
+const site = "https://alphamirror.trade";
+
+// 5. Z2 RPC fallback & primary selection on /solana-rpc
+{
+  const rpcCalls = [];
+  globalThis.fetch = async (url) => {
+    rpcCalls.push(url);
+    if (url.startsWith("https://mainnet.helius-rpc.com/")) {
+      return new Response("upstream down", { status: 503 });
+    }
+    if (url.startsWith("https://mainnet.global.z2.helius-rpc.com/")) {
+      return Response.json({ jsonrpc: "2.0", id: 1, result: 333000000 });
+    }
+    return new Response("unexpected", { status: 500 });
+  };
+  const z2FallbackEnv = { ...env, HELIUS_ENABLE_Z2_FALLBACK: "true" };
+  const rpcRes = await worker.fetch(new Request(site + "/solana-rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: site },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
+  }), z2FallbackEnv);
+  assert.equal(rpcRes.status, 200);
+  assert.equal((await rpcRes.json()).result, 333000000);
+  assert.equal(rpcCalls.length, 2);
+  assert.ok(rpcCalls[0].startsWith("https://mainnet.helius-rpc.com/"));
+  assert.ok(rpcCalls[1].startsWith("https://mainnet.global.z2.helius-rpc.com/"));
+
+  rpcCalls.length = 0;
+  const z2PrimaryEnv = { ...env, HELIUS_PREFER_Z2: "true" };
+  const rpcZ2 = await worker.fetch(new Request(site + "/solana-rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: site },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
+  }), z2PrimaryEnv);
+  assert.equal(rpcZ2.status, 200);
+  assert.ok(rpcCalls[0].startsWith("https://mainnet.global.z2.helius-rpc.com/"));
+}
+
+// 6. /solana-priority-fee (Helius getPriorityFeeEstimate + safe cap + fallback)
+{
+  globalThis.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    assert.equal(body.method, "getPriorityFeeEstimate");
+    return Response.json({
+      jsonrpc: "2.0",
+      id: "am-1",
+      result: { priorityFeeLevels: { low: 500, medium: 25000, high: 250000, veryHigh: 99999999 } },
+    });
+  };
+  const pfRes = await req("/solana-priority-fee?level=veryHigh", "GET", undefined, { Origin: site });
+  assert.equal(pfRes.status, 200);
+  const pf = await pfRes.json();
+  assert.equal(pf.recommendedMicroLamports, 2000000);
+  assert.equal(pf.capped, true);
+  assert.equal(pf.fallback, false);
+
+  globalThis.fetch = async () => new Response("fail", { status: 502 });
+  const pfFallback = await (await req("/solana-priority-fee", "POST", { priorityLevel: "high" }, { Origin: site })).json();
+  assert.equal(pfFallback.fallback, true);
+  assert.equal(pfFallback.recommendedMicroLamports, 150000);
+}
+
+// 7. /solana-wallet (Wallet API + Enhanced Tx SWAP, plus DAS fallback)
+{
+  assert.equal((await req("/solana-wallet?address=not-valid", "GET", undefined, { Origin: site })).status, 400);
+
+  globalThis.fetch = async (url) => {
+    if (url.includes("/v1/wallet/")) {
+      return Response.json({
+        balances: [
+          { mint: "So11111111111111111111111111111111111111111", symbol: "SOL", name: "Solana", balance: 4.25, decimals: 9, usdValue: 637.5, pricePerToken: 150 },
+          { mint: USDC, symbol: "USDC", name: "USD Coin", balance: 250, decimals: 6, usdValue: 250, pricePerToken: 1 },
+        ],
+      });
+    }
+    if (url.includes("/v0/addresses/")) {
+      return Response.json([heliusNativeToToken]);
+    }
+    return new Response("unexpected", { status: 404 });
+  };
+  const wRes = await req(`/solana-wallet?address=${ALPHA_1}`, "GET", undefined, { Origin: site });
+  assert.equal(wRes.status, 200);
+  const w = await wRes.json();
+  assert.equal(w.source, "wallet-api");
+  assert.equal(w.solBalance, 4.25);
+  assert.equal(w.totalUsdValue, 887.5);
+  assert.equal(w.tokens.length, 1);
+  assert.equal(w.tokens[0].symbol, "USDC");
+  assert.equal(w.recentSwaps.length, 1);
+  assert.equal(w.recentSwaps[0].tokenOut, USDC);
+
+  globalThis.fetch = async (url, opts) => {
+    if (url.includes("/v1/wallet/")) return new Response("err", { status: 500 });
+    if (url.includes("/v0/addresses/")) throw new Error("timeout");
+    const body = JSON.parse(opts.body);
+    assert.equal(body.method, "getAssetsByOwner");
+    return Response.json({
+      jsonrpc: "2.0",
+      id: "am-1",
+      result: {
+        nativeBalance: { lamports: 2000000000, total_price: 300 },
+        items: [{ id: USDC, token_info: { symbol: "USDC", balance: 50000000, decimals: 6, price_info: { total_price: 50, price_per_token: 1 } } }],
+      },
+    });
+  };
+  const dasRes = await req(`/solana-wallet?address=${ALPHA_1}`, "GET", undefined, { Origin: site });
+  assert.equal(dasRes.status, 200);
+  const dw = await dasRes.json();
+  assert.equal(dw.source, "das");
+  assert.equal(dw.solBalance, 2);
+  assert.equal(dw.tokens[0].balance, 50);
+  assert.equal(dw.swapsUnavailable, true);
+}
+
+// 8. /solana-swap (non-custodial unsigned tx: Jupiter, DFlow, and auto fallback)
+{
+  assert.equal((await req("/solana-swap", "POST", { inputMint: WSOL, outputMint: WSOL, amount: "1000", userPublicKey: SOL_USER }, { Origin: site })).status, 400);
+  assert.equal((await req("/solana-swap", "POST", { inputMint: WSOL, outputMint: USDC, amount: "1000", action: "build" }, { Origin: site })).status, 400);
+
+  globalThis.fetch = async (url, opts) => {
+    if (url.includes("helius-rpc.com")) {
+      return Response.json({ jsonrpc: "2.0", id: "am-1", result: { priorityFeeLevels: { low: 5000, medium: 20000, high: 100000, veryHigh: 300000 } } });
+    }
+    if (url.startsWith("https://lite-api.jup.ag/swap/v1/quote")) {
+      return Response.json({ inputMint: WSOL, outputMint: USDC, inAmount: "10000000", outAmount: "1500000", otherAmountThreshold: "1485000", priceImpactPct: "0.01" });
+    }
+    if (url.startsWith("https://lite-api.jup.ag/swap/v1/swap")) {
+      const payload = JSON.parse(opts.body);
+      assert.equal(payload.userPublicKey, SOL_USER);
+      return Response.json({ swapTransaction: "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAA==", lastValidBlockHeight: 12345 });
+    }
+    if (url.startsWith("https://dev-quote-api.dflow.net/order")) {
+      return Response.json({ inputMint: WSOL, outputMint: USDC, inAmount: "10000000", outAmount: "1505000", minOutAmount: "1490000", priceImpactPct: "0", transaction: "AQDFlowUnsignedTxBase64==" });
+    }
+    return new Response("unexpected", { status: 404 });
+  };
+
+  const jupSwap = await req("/solana-swap", "POST", {
+    inputMint: WSOL, outputMint: USDC, amount: "10000000", slippageBps: 50, userPublicKey: SOL_USER, provider: "jupiter", priorityLevel: "high", action: "build",
+  }, { Origin: site });
+  assert.equal(jupSwap.status, 200);
+  const jupData = await jupSwap.json();
+  assert.equal(jupData.provider, "jupiter");
+  assert.ok(jupData.swapTransaction.length > 10);
+  assert.equal(jupData.priorityFee.recommendedMicroLamports, 100000);
+
+  const dflowSwap = await req("/solana-swap", "POST", {
+    inputMint: WSOL, outputMint: USDC, amount: "10000000", slippageBps: 50, userPublicKey: SOL_USER, provider: "dflow", action: "build",
+  }, { Origin: site });
+  assert.equal(dflowSwap.status, 200);
+  const dflowData = await dflowSwap.json();
+  assert.equal(dflowData.provider, "dflow");
+  assert.equal(dflowData.swapTransaction, "AQDFlowUnsignedTxBase64==");
+
+  globalThis.fetch = async (url) => {
+    if (url.includes("helius-rpc.com")) return Response.json({ jsonrpc: "2.0", result: { priorityFeeLevels: { medium: 20000 } } });
+    if (url.includes("lite-api.jup.ag")) return new Response("down", { status: 503 });
+    if (url.includes("dev-quote-api.dflow.net")) {
+      return Response.json({ inputMint: WSOL, outputMint: USDC, inAmount: "10000000", outAmount: "1505000", transaction: "AQDFlowFallbackTx==" });
+    }
+    return new Response("unexpected", { status: 404 });
+  };
+  const autoSwap = await req("/solana-swap", "POST", {
+    inputMint: WSOL, outputMint: USDC, amount: "10000000", userPublicKey: SOL_USER, provider: "auto", action: "build",
+  }, { Origin: site });
+  assert.equal(autoSwap.status, 200);
+  const autoData = await autoSwap.json();
+  assert.equal(autoData.provider, "dflow");
+  assert.equal(autoData.fallbackFrom, "jupiter");
+}
+
+// 9. /solana-send (Helius Sender /fast + automatic RPC fallback + signature status GET)
+{
+  const fakeSigned = "A".repeat(80);
+  const fakeSig = "5Rea1He1iusSigBroadcast11111111111111111111111111111111111111111111111";
+
+  globalThis.fetch = async (url) => {
+    assert.ok(url.startsWith("https://beta.helius-rpc.com/fast?"));
+    assert.ok(url.includes("swqos_only=true"));
+    return Response.json({ jsonrpc: "2.0", id: "am-sender-1", result: fakeSig });
+  };
+  const sendOk = await req("/solana-send", "POST", { signedTransaction: fakeSigned, useSender: true, swqosOnly: true }, { Origin: site });
+  assert.equal(sendOk.status, 200);
+  const sendOkData = await sendOk.json();
+  assert.equal(sendOkData.signature, fakeSig);
+  assert.equal(sendOkData.route, "helius-sender");
+
+  globalThis.fetch = async (url) => {
+    if (url.startsWith("https://beta.helius-rpc.com/fast")) {
+      return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Missing tip transfer for " + env.HELIUS_API_KEY } });
+    }
+    assert.ok(url.startsWith("https://mainnet.helius-rpc.com/"));
+    return Response.json({ jsonrpc: "2.0", id: "am-1", result: fakeSig });
+  };
+  const sendFb = await req("/solana-send", "POST", { signedTransaction: fakeSigned }, { Origin: site });
+  assert.equal(sendFb.status, 200);
+  const sendFbText = await sendFb.text();
+  assert.ok(!sendFbText.includes(env.HELIUS_API_KEY));
+  const sendFbData = JSON.parse(sendFbText);
+  assert.equal(sendFbData.signature, fakeSig);
+  assert.equal(sendFbData.route, "helius-rpc");
+  assert.equal(sendFbData.senderFallbackReason, "Sender fallback triggered");
+
+  globalThis.fetch = async () => Response.json({
+    jsonrpc: "2.0",
+    id: "am-1",
+    result: { value: [{ confirmationStatus: "confirmed", err: null, slot: 333000123 }] },
+  });
+  const stRes = await req(`/solana-send?signature=${fakeSig}`, "GET", undefined, { Origin: site });
+  assert.equal(stRes.status, 200);
+  const stData = await stRes.json();
+  assert.equal(stData.confirmationStatus, "confirmed");
+  assert.equal(stData.slot, 333000123);
+}
+
 db.close();
 console.log("Solana E2E checks passed");
