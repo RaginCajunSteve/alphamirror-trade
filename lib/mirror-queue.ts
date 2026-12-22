@@ -6,7 +6,7 @@ export interface MirrorQueueEntry {
   chain: string;
   newTransfers: number;
   timestamp: string;
-  status: "queued" | "simulated" | "executed";
+  status: "queued" | "simulated" | "executed" | "failed";
 }
 
 export async function listQueue(limit = 20): Promise<MirrorQueueEntry[]> {

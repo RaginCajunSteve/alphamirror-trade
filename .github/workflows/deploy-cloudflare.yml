@@ -37,6 +37,8 @@ jobs:
       - run: node --experimental-strip-types tests/validation.test.mjs
       - run: node --experimental-strip-types tests/auth-and-mirrors.test.mjs
       - run: node --experimental-strip-types tests/leaderboard-cache.test.mjs
+      - run: node --experimental-strip-types tests/keeper-process-queue.test.mjs
+      - run: node --experimental-strip-types tests/indexer-shared-parity.test.mjs
 
   deploy-main-app:
     needs: checks

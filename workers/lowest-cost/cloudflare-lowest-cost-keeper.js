@@ -7,6 +7,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
 var FREE_BSC_RPCS = [
   "https://bsc-dataseed.bnbchain.org",
   "https://bsc-dataseed.nariox.org",
+  "https://bsc-rpc.publicnode.com",
   "https://bsc.publicnode.com",
   "https://bsc-mainnet.public.blastapi.io",
   "https://rpc.ankr.com/bsc",
@@ -19,7 +20,11 @@ var TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4d
 async function jsonRpc(url, method, params = []) {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "User-Agent": "alphamirror-keeper/1.0"
+    },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
   });
   if (!res.ok) throw new Error("BSC RPC request failed");

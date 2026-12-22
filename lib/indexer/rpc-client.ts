@@ -1,41 +1,5 @@
-import { createPublicClient, fallback, http } from "viem";
-import {
-  arbitrum,
-  avalanche,
-  base,
-  blast,
-  bsc,
-  linea,
-  mainnet,
-  optimism,
-  polygon,
-  scroll,
-  unichain,
-} from "viem/chains";
 import type { Chain } from "@/lib/types";
-
-const VIEM_CHAINS = {
-  ethereum: mainnet,
-  base,
-  arbitrum,
-  polygon,
-  unichain,
-  linea,
-  blast,
-  optimism,
-  bsc,
-  avalanche,
-  scroll,
-} as const;
-
-const DEPRIORITIZED_HOSTS = [
-  "1rpc.io",
-  "llamarpc.com",
-  "publicnode.com",
-  "blastapi.io",
-  "meowrpc.com",
-  "rpc.ankr.com",
-];
+import { createRpcClientFactory, DEPRIORITIZED_HOSTS } from "./shared/rpc-client-core.mjs";
 
 const DEFAULT_RPC: Record<Chain, string[]> = {
   ethereum: ["https://ethereum.publicnode.com"],
@@ -56,45 +20,21 @@ export type RpcEnv = Record<string, string | undefined>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type RpcClient = any;
 
-const clientCache = new Map<string, RpcClient>();
+const rpc = createRpcClientFactory({
+  defaultRpc: DEFAULT_RPC,
+  deprioritizedHosts: [...DEPRIORITIZED_HOSTS, "rpc.ankr.com"],
+  defaultTimeoutMs: 8_000,
+  cacheKeyIncludesTimeout: true,
+  fallbackOverrideNull: false,
+});
 
-function isDeprioritized(url: string): boolean {
-  return DEPRIORITIZED_HOSTS.some((host) => url.includes(host));
-}
-
-export function rpcUrlsFor(chainKey: Chain, env: RpcEnv = {}): string[] {
-  const envKey = `RPC_URL_${chainKey.toUpperCase()}`;
-  const override = env[envKey] ?? (chainKey === "base" ? env.RPC_URL : undefined);
-  const defaults = DEFAULT_RPC[chainKey] ?? [];
-  if (!override) return defaults;
-  if (isDeprioritized(override)) {
-    return [...defaults.filter((u) => u !== override), override];
-  }
-  return [override, ...defaults.filter((u) => u !== override)];
-}
-
-export function getRpcClient(
+export const rpcUrlsFor: (chainKey: Chain, env?: RpcEnv) => string[] = rpc.rpcUrlsFor;
+export const getRpcClient: (
   chainKey: Chain,
-  env: RpcEnv = {},
-  timeoutMs = 8_000,
-): RpcClient | null {
-  const cacheKey = `${chainKey}:${rpcUrlsFor(chainKey, env).join(",")}:${timeoutMs}`;
-  if (clientCache.has(cacheKey)) return clientCache.get(cacheKey)!;
-
-  const chain = VIEM_CHAINS[chainKey];
-  if (!chain) return null;
-
-  const client = createPublicClient({
-    chain,
-    transport: fallback(
-      rpcUrlsFor(chainKey, env).map((url) =>
-        http(url, { timeout: timeoutMs, retryCount: 1 }),
-      ),
-    ),
-  });
-  clientCache.set(cacheKey, client);
-  return client;
-}
+  env?: RpcEnv,
+  timeoutMs?: number,
+) => RpcClient | null = rpc.getRpcClient;
+export const clearRpcClientCache = rpc.clearRpcClientCache;
 
 export async function getIndexerEnv(): Promise<RpcEnv> {
   try {
@@ -117,8 +57,4 @@ export async function getIndexerEnv(): Promise<RpcEnv> {
       RPC_URL: process.env.RPC_URL,
     };
   }
-}
-
-export function clearRpcClientCache(): void {
-  clientCache.clear();
 }

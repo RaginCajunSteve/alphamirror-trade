@@ -10,7 +10,7 @@
 import { readFile, writeFile, mkdir } from "fs/promises";
 import { readFileSync, existsSync } from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import {
   createPublicClient,
   createWalletClient,
@@ -38,8 +38,6 @@ function loadEnvLocal() {
   }
 }
 
-loadEnvLocal();
-const POLL_MS = Number(process.env.POLL_MS ?? 5_000);
 const PLATFORM_FEE_BPS = 50;
 
 const mirrorRouterAbi = [
@@ -56,17 +54,17 @@ const mirrorRouterAbi = [
   },
 ];
 
-async function readJson(file, fallback) {
+async function readJson(file, fallback, dataDir = DATA_DIR) {
   try {
-    return JSON.parse(await readFile(path.join(DATA_DIR, file), "utf-8"));
+    return JSON.parse(await readFile(path.join(dataDir, file), "utf-8"));
   } catch {
     return fallback;
   }
 }
 
-async function writeJson(file, data) {
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(path.join(DATA_DIR, file), JSON.stringify(data, null, 2), "utf-8");
+async function writeJson(file, data, dataDir) {
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(path.join(dataDir, file), JSON.stringify(data, null, 2), "utf-8");
 }
 
 function simulatePnl(tradeUsd, winRate = 0.68) {
@@ -75,20 +73,22 @@ function simulatePnl(tradeUsd, winRate = 0.68) {
   return tradeUsd * move;
 }
 
-async function recordRevenue(feeUsd) {
+async function recordRevenue(feeUsd, dataDir) {
   const stats = await readJson("revenue.json", {
     totalFeesUsd: 0,
     totalSubscriptionUsd: 0,
     executionCount: 0,
     lastUpdated: new Date().toISOString(),
-  });
+  }, dataDir);
   stats.totalFeesUsd += feeUsd;
   stats.executionCount += 1;
   stats.lastUpdated = new Date().toISOString();
-  await writeJson("revenue.json", stats);
+  await writeJson("revenue.json", stats, dataDir);
 }
 
-async function processQueueItem(entry, mirrors, routerAddress, walletClient) {
+export async function processQueueItem(
+  entry, mirrors, routerAddress, walletClient, publicClient, dataDir = DATA_DIR,
+) {
   const alpha = entry.alphaWallet.toLowerCase();
   const matches = mirrors.filter(
     (m) =>
@@ -103,8 +103,9 @@ async function processQueueItem(entry, mirrors, routerAddress, walletClient) {
   }
 
   let processed = 0;
-  const executions = await readJson("mirror-executions.json", []);
-  const queue = await readJson("mirror-queue.json", []);
+  let queueStatus = "simulated";
+  const executions = await readJson("mirror-executions.json", [], dataDir);
+  const queue = await readJson("mirror-queue.json", [], dataDir);
 
   for (const mirror of matches) {
     const tradeUsd = Math.min(
@@ -127,7 +128,7 @@ async function processQueueItem(entry, mirrors, routerAddress, walletClient) {
       pnlUsd: Math.round(pnlUsd * 100) / 100,
       platformFeeUsd: Math.round(platformFeeUsd * 100) / 100,
       timestamp: new Date().toISOString(),
-      status: mirror.mode === "live" && routerAddress && walletClient ? "executed" : "simulated",
+      status: "simulated",
     };
 
     if (mirror.mode === "live" && routerAddress && walletClient && publicClient) {
@@ -143,7 +144,8 @@ async function processQueueItem(entry, mirrors, routerAddress, walletClient) {
             alphaTxHash,
           ],
         });
-        await publicClient.waitForTransactionReceipt({ hash });
+        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        if (receipt.status === "reverted") throw new Error("Transaction reverted");
         exec.status = "executed";
       } catch (err) {
         exec.status = "failed";
@@ -151,8 +153,10 @@ async function processQueueItem(entry, mirrors, routerAddress, walletClient) {
       }
     }
 
+    if (exec.status === "failed") queueStatus = "failed";
+    if (exec.status === "executed" && queueStatus !== "failed") queueStatus = "executed";
     executions.push(exec);
-    if (platformFeeUsd > 0) await recordRevenue(platformFeeUsd);
+    if (platformFeeUsd > 0) await recordRevenue(platformFeeUsd, dataDir);
 
     console.log(
       `[EXEC] ${exec.status} ${mirror.mode} ${entry.chain} user=${mirror.userAddress.slice(0, 8)}... trade=$${exec.tradeUsd} pnl=$${exec.pnlUsd} fee=$${exec.platformFeeUsd}`,
@@ -161,13 +165,10 @@ async function processQueueItem(entry, mirrors, routerAddress, walletClient) {
   }
 
   const qIdx = queue.findIndex((q) => q.id === entry.id);
-  if (qIdx >= 0) {
-    const hasLive = matches.some((m) => m.mode === "live");
-    queue[qIdx].status = processed > 0 ? (hasLive ? "executed" : "simulated") : queue[qIdx].status;
-  }
+  if (qIdx >= 0) queue[qIdx].status = queueStatus;
 
-  await writeJson("mirror-executions.json", executions.slice(-500));
-  await writeJson("mirror-queue.json", queue);
+  await writeJson("mirror-executions.json", executions.slice(-500), dataDir);
+  await writeJson("mirror-queue.json", queue, dataDir);
   return processed;
 }
 
@@ -184,6 +185,7 @@ async function tick() {
   const mirrors = await readJson("mirrors.json", []);
   const routerAddress = process.env.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS;
   let walletClient;
+  let publicClient;
 
   const pk = process.env.MIRROR_KEEPER_PRIVATE_KEY;
   const mainnet = process.env.NETWORK_MODE === "mainnet";
@@ -195,24 +197,32 @@ async function tick() {
     const account = privateKeyToAccount(pk.startsWith("0x") ? pk : `0x${pk}`);
     const transport = fallback([http(rpc, { timeout: 8_000 })]);
     walletClient = createWalletClient({ account, chain: execChain, transport });
-    createPublicClient({ chain: execChain, transport });
+    publicClient = createPublicClient({ chain: execChain, transport });
   }
 
   let total = 0;
   for (const entry of pending) {
-    total += await processQueueItem(entry, mirrors, routerAddress, walletClient);
+    total += await processQueueItem(entry, mirrors, routerAddress, walletClient, publicClient);
   }
 
-  console.log(`[tick] ${Date.now() - started}ms · queued=${pending.length} · executed=${total}`);
+  console.log(`[tick] ${Date.now() - started}ms · queued=${pending.length} · processed=${total}`);
 }
 
-console.log(`Keeper started · poll=${POLL_MS}ms`);
-const revenue = await readJson("revenue.json", null);
-if (revenue) {
-  console.log(
-    `Revenue: fees=$${revenue.totalFeesUsd.toFixed(2)} subs=$${revenue.totalSubscriptionUsd.toFixed(2)}`,
-  );
+export async function startKeeper({ once = false } = {}) {
+  loadEnvLocal();
+  const pollMs = Number(process.env.POLL_MS ?? 5_000);
+  console.log(once ? "Keeper started · single tick" : `Keeper started · poll=${pollMs}ms`);
+  const revenue = await readJson("revenue.json", null);
+  if (revenue) {
+    console.log(
+      `Revenue: fees=$${revenue.totalFeesUsd.toFixed(2)} subs=$${revenue.totalSubscriptionUsd.toFixed(2)}`,
+    );
+  }
+
+  await tick();
+  if (!once) setInterval(tick, pollMs);
 }
 
-await tick();
-setInterval(tick, POLL_MS);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await startKeeper();
+}

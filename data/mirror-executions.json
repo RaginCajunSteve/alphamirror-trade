@@ -16,7 +16,7 @@
   {
     "id": "ex-mqom0k4g-pzf4",
     "mirrorId": "mirror-mqoj5n3w",
-    "userAddress": "0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C45c",
+    "userAddress": "0xDemoUser0000000000000000000000000000002",
     "alphaWallet": "0x7a3f8c2e1b9d4a6f0e8c5b2d1a9f7e4c3b8a6d5e1",
     "chain": "base",
     "mode": "paper",
@@ -44,7 +44,7 @@
   {
     "id": "ex-mqom0k4g-kfet",
     "mirrorId": "mirror-mqok2dfh",
-    "userAddress": "0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C45c",
+    "userAddress": "0xDemoUser0000000000000000000000000000002",
     "alphaWallet": "0x7a3f8c2e1b9d4a6f0e8c5b2d1a9f7e4c3b8a6d5e1",
     "chain": "base",
     "mode": "paper",
@@ -72,7 +72,7 @@
   {
     "id": "ex-mqom0k4g-avs4",
     "mirrorId": "mirror-mqokalkn",
-    "userAddress": "0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C45c",
+    "userAddress": "0xDemoUser0000000000000000000000000000002",
     "alphaWallet": "0x7a3f8c2e1b9d4a6f0e8c5b2d1a9f7e4c3b8a6d5e1",
     "chain": "base",
     "mode": "paper",

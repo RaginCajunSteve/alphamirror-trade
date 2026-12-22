@@ -1,40 +1,4 @@
-import { createPublicClient, fallback, http } from "viem";
-import {
-  arbitrum,
-  avalanche,
-  base,
-  blast,
-  bsc,
-  linea,
-  mainnet,
-  optimism,
-  polygon,
-  scroll,
-  unichain,
-} from "viem/chains";
-
-const VIEM_CHAINS = {
-  ethereum: mainnet,
-  base,
-  arbitrum,
-  polygon,
-  unichain,
-  linea,
-  blast,
-  optimism,
-  bsc,
-  avalanche,
-  scroll,
-};
-
-/** Public endpoints that rate-limit or reject eth_getLogs — use as last resort only. */
-const DEPRIORITIZED_HOSTS = [
-  "1rpc.io",
-  "llamarpc.com",
-  "publicnode.com",
-  "blastapi.io",
-  "meowrpc.com",
-];
+import { createRpcClientFactory, DEPRIORITIZED_HOSTS } from "../../lib/indexer/shared/rpc-client-core.mjs";
 
 const DEFAULT_RPC = {
   ethereum: [
@@ -88,42 +52,10 @@ const DEFAULT_RPC = {
   ],
 };
 
-const clientCache = new Map();
-
-function isDeprioritized(url) {
-  return DEPRIORITIZED_HOSTS.some((host) => url.includes(host));
-}
-
-export function rpcUrlsFor(chainKey, env = {}) {
-  const envKey = `RPC_URL_${chainKey.toUpperCase()}`;
-  const override = env[envKey] ?? (chainKey === "base" ? env.RPC_URL : null);
-  const defaults = DEFAULT_RPC[chainKey] ?? [];
-  if (!override) return defaults;
-  if (isDeprioritized(override)) {
-    return [...defaults.filter((u) => u !== override), override];
-  }
-  return [override, ...defaults.filter((u) => u !== override)];
-}
-
-export function getRpcClient(chainKey, env = {}, timeoutMs = 12_000) {
-  const cacheKey = `${chainKey}:${rpcUrlsFor(chainKey, env).join(",")}`;
-  if (clientCache.has(cacheKey)) return clientCache.get(cacheKey);
-
-  const chain = VIEM_CHAINS[chainKey];
-  if (!chain) return null;
-
-  const client = createPublicClient({
-    chain,
-    transport: fallback(
-      rpcUrlsFor(chainKey, env).map((url) =>
-        http(url, { timeout: timeoutMs, retryCount: 1 }),
-      ),
-    ),
-  });
-  clientCache.set(cacheKey, client);
-  return client;
-}
-
-export function clearRpcClientCache() {
-  clientCache.clear();
-}
+export const { rpcUrlsFor, getRpcClient, clearRpcClientCache } = createRpcClientFactory({
+  defaultRpc: DEFAULT_RPC,
+  deprioritizedHosts: DEPRIORITIZED_HOSTS,
+  defaultTimeoutMs: 12_000,
+  cacheKeyIncludesTimeout: false,
+  fallbackOverrideNull: true,
+});

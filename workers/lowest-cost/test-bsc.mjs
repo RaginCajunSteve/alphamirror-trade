@@ -57,11 +57,16 @@ const methods = [];
 const ranges = [];
 const receipts = [];
 const calls = [];
-let rejectFirst = "eth_getLogs";
+const publicNode = "https://bsc-rpc.publicnode.com";
+let rejectFirst;
+let requirePublicNode = true;
 globalThis.fetch = async (rpc, options) => {
   const { method, params } = JSON.parse(options.body);
-  calls.push({ rpc, method, params });
+  calls.push({ rpc, method, params, headers: new Headers(options.headers) });
   methods.push(method);
+  if (requirePublicNode && method === "eth_getLogs" && rpc !== publicNode) {
+    return new Response(null, { status: 403 });
+  }
   if (method === rejectFirst && rpc === calls[0].rpc) {
     return Response.json({ error: { code: -32005, message: "limit exceeded" } });
   }
@@ -91,12 +96,18 @@ track.run("first", alpha);
 track.run("second", other);
 logs = [swap(999, 1), swap(999, 1, other), swap(999, 1)];
 await runBscDetection(env);
-assert.deepEqual(methods, ["eth_blockNumber", "eth_getLogs", "eth_getLogs", "eth_getTransactionReceipt"]);
-assert.equal(calls[0].rpc, calls[1].rpc);
-assert.notEqual(calls[1].rpc, calls[2].rpc);
+assert.deepEqual(methods, ["eth_blockNumber", "eth_getLogs", "eth_getLogs", "eth_getLogs", "eth_getTransactionReceipt"]);
+assert.deepEqual(calls.map(call => call.rpc), [
+  "https://bsc-dataseed.bnbchain.org", "https://bsc-dataseed.bnbchain.org",
+  "https://bsc-dataseed.nariox.org", publicNode, publicNode
+]);
+for (const { headers } of calls) {
+  assert.equal(headers.get("User-Agent"), "alphamirror-keeper/1.0");
+  assert.equal(headers.get("Accept"), "application/json");
+}
 assert.deepEqual(calls[1].params, calls[2].params);
-assert.equal(calls[2].rpc, calls[3].rpc);
-rejectFirst = undefined;
+assert.deepEqual(calls[2].params, calls[3].params);
+requirePublicNode = false;
 assert.deepEqual(ranges, [[hex(600), hex(1000)]]);
 assert.equal(cursor(), 1000);
 assert.deepEqual(receipts, [logs[0].transactionHash]);
@@ -118,7 +129,7 @@ for (failMethod of ["eth_getLogs", "eth_getTransactionReceipt"]) {
   calls.length = 0;
   await assert.rejects(runBscDetection(env));
   const attempts = calls.filter(call => call.method === failMethod);
-  assert.equal(attempts.length, 7);
+  assert.equal(attempts.length, 8);
   assert.equal(new Set(attempts.map(call => call.rpc)).size, attempts.length);
   assert.equal(cursor(), 3000);
 }
