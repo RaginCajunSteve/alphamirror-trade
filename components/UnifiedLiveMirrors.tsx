@@ -1,7 +1,7 @@
 "use client";
 
 import { WalletGate } from "@/components/WalletGate";
-import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
+import { solanaWallet, useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import React, { useEffect, useState, useCallback } from 'react';
 import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import { executeSolanaMirror } from '@/lib/lowest-cost/solana-client';
@@ -189,7 +189,9 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         const tx = await executeBscClientMirror(p, provider);
         alert(`BSC mirror sent: ${tx}`);
       } else {
-        const solWallet = (walletProvider as SolanaWallet | undefined) || (window as WalletWindow).solana;
+        const solWallet = (walletProvider as SolanaWallet | undefined)?.signTransaction
+          ? (walletProvider as SolanaWallet)
+          : (solanaWallet() as SolanaWallet | undefined);
         if (!solWallet?.signTransaction) {
           alert('Connect Phantom (or Solana wallet) to mirror on Solana');
           setLoading(false);

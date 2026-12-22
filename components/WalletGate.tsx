@@ -1,7 +1,14 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { solanaWallet, useWalletAuth } from "@/lib/wallet-auth-client";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  solanaDeepLinks,
+  rememberSolanaAddress,
+  solanaPublicKeyOf,
+  solanaWallet,
+  useWalletAddress,
+  useWalletAuth,
+} from "@/lib/wallet-auth-client";
 
 const AuthenticatedWallet = createContext<string | null>(null);
 
@@ -31,27 +38,108 @@ function WalletSession({ address, children }: Props) {
   );
 }
 
+function errorText(err: unknown): string {
+  if (err && typeof err === "object") {
+    const e = err as { message?: unknown; code?: unknown };
+    if (e.code === 4001) return "Connection request was rejected in the wallet.";
+    if (typeof e.message === "string" && e.message.trim()) return e.message.trim();
+  }
+  if (typeof err === "string" && err.trim()) return err.trim();
+  return "Unknown wallet error.";
+}
 
 export function ConnectSolana() {
+  const connected = useWalletAddress();
+  const solanaConnected = connected && !/^0x[\da-f]{40}$/i.test(connected) ? connected : undefined;
   const [error, setError] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  // null until mounted, so server and first client render match.
+  const [hasProvider, setHasProvider] = useState<boolean | null>(null);
+  const [links, setLinks] = useState<{ phantom: string; solflare: string } | null>(null);
+
+  useEffect(() => {
+    setLinks(solanaDeepLinks(window.location.href, window.location.origin));
+    const check = () => setHasProvider(Boolean(solanaWallet()?.connect));
+    check();
+    const id = window.setInterval(check, 1000);
+    const stop = window.setTimeout(() => window.clearInterval(id), 15000);
+    return () => {
+      window.clearInterval(id);
+      window.clearTimeout(stop);
+    };
+  }, []);
+
   async function connect() {
+    setError("");
     const provider = solanaWallet();
     if (!provider?.connect) {
-      setError("Open this page with a Solana wallet such as Phantom.");
+      setHasProvider(false);
+      setError("No Solana wallet found in this browser. Open this page in Phantom or Solflare.");
       return;
     }
+    setConnecting(true);
     try {
-      await provider.connect();
+      const res = await provider.connect();
+      const key = solanaPublicKeyOf(provider) ?? solanaPublicKeyOf(res);
+      if (!key) {
+        setError("The wallet connected but did not return an address. Unlock the wallet and try again.");
+        return;
+      }
+      rememberSolanaAddress(key);
       window.dispatchEvent(new Event("solana-connected"));
-    } catch {
-      setError("Could not connect your Solana wallet. Try again.");
+    } catch (err) {
+      setError(`Could not connect your Solana wallet: ${errorText(err)}`);
+    } finally {
+      setConnecting(false);
     }
   }
+
+  if (solanaConnected) {
+    return (
+      <p className="mt-3 text-sm text-emerald-400">
+        Connected Solana wallet: <span className="font-mono">{solanaConnected.slice(0, 6)}…{solanaConnected.slice(-6)}</span>
+      </p>
+    );
+  }
+
+  const showLinks = hasProvider === false && links;
+
   return (
-    <div className="mt-3">
-      <button type="button" onClick={connect} className="text-accent underline">
-        Connect Solana wallet
-      </button>
+    <div className="mt-3 space-y-2">
+      {hasProvider !== false && (
+        <button
+          type="button"
+          onClick={connect}
+          disabled={connecting}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-black disabled:opacity-60"
+        >
+          {connecting ? "Connecting…" : "Connect Solana wallet"}
+        </button>
+      )}
+      {showLinks && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted">
+            No Solana wallet is available in this browser. On a phone, open this page inside your wallet app:
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <a
+              href={links.phantom}
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-black"
+            >
+              Open in Phantom
+            </a>
+            <a
+              href={links.solflare}
+              className="rounded-lg border border-accent px-4 py-2 text-sm font-medium text-accent"
+            >
+              Open in Solflare
+            </a>
+          </div>
+          <p className="text-xs text-muted">
+            On desktop, install the Phantom or Solflare browser extension, then reload this page.
+          </p>
+        </div>
+      )}
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
     </div>
   );
