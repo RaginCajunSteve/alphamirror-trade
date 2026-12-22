@@ -56,9 +56,15 @@ let failMethod;
 const methods = [];
 const ranges = [];
 const receipts = [];
-globalThis.fetch = async (_, options) => {
+const calls = [];
+let rejectFirst = "eth_getLogs";
+globalThis.fetch = async (rpc, options) => {
   const { method, params } = JSON.parse(options.body);
+  calls.push({ rpc, method, params });
   methods.push(method);
+  if (method === rejectFirst && rpc === calls[0].rpc) {
+    return Response.json({ error: { code: -32005, message: "limit exceeded" } });
+  }
   if (method === failMethod) return Response.json({ error: { message: "simulated failure" } });
   switch (method) {
     case "eth_blockNumber":
@@ -85,6 +91,12 @@ track.run("first", alpha);
 track.run("second", other);
 logs = [swap(999, 1), swap(999, 1, other), swap(999, 1)];
 await runBscDetection(env);
+assert.deepEqual(methods, ["eth_blockNumber", "eth_getLogs", "eth_getLogs", "eth_getTransactionReceipt"]);
+assert.equal(calls[0].rpc, calls[1].rpc);
+assert.notEqual(calls[1].rpc, calls[2].rpc);
+assert.deepEqual(calls[1].params, calls[2].params);
+assert.equal(calls[2].rpc, calls[3].rpc);
+rejectFirst = undefined;
 assert.deepEqual(ranges, [[hex(600), hex(1000)]]);
 assert.equal(cursor(), 1000);
 assert.deepEqual(receipts, [logs[0].transactionHash]);
@@ -103,7 +115,11 @@ assert.equal(cursor(), 3000);
 
 logs = [swap(3001, 2)];
 for (failMethod of ["eth_getLogs", "eth_getTransactionReceipt"]) {
+  calls.length = 0;
   await assert.rejects(runBscDetection(env));
+  const attempts = calls.filter(call => call.method === failMethod);
+  assert.equal(attempts.length, 7);
+  assert.equal(new Set(attempts.map(call => call.rpc)).size, attempts.length);
   assert.equal(cursor(), 3000);
 }
 failMethod = undefined;
@@ -111,7 +127,15 @@ db.exec("CREATE TRIGGER reject_insert BEFORE INSERT ON pending_bsc_mirrors BEGIN
 await assert.rejects(runBscDetection(env), /test insert failure/);
 assert.equal(cursor(), 3000);
 db.exec("DROP TRIGGER reject_insert");
+calls.length = 0;
+rejectFirst = "eth_getTransactionReceipt";
 await runBscDetection(env);
+rejectFirst = undefined;
+assert.deepEqual(calls.map(call => call.method), [
+  "eth_blockNumber", "eth_getLogs", "eth_getTransactionReceipt", "eth_getTransactionReceipt"
+]);
+assert.notEqual(calls[2].rpc, calls[3].rpc);
+assert.deepEqual(calls[2].params, calls[3].params);
 assert.deepEqual(ranges.at(-1), [hex(3001), hex(3010)]);
 assert.equal(cursor(), 3010);
 assert.equal(count(), 3);

@@ -28,29 +28,25 @@ async function jsonRpc(url, method, params = []) {
   return json.result;
 }
 __name(jsonRpc, "jsonRpc");
-async function getFreeBscProvider() {
-  for (const rpc of FREE_BSC_RPCS) {
-    try {
-      const block = await jsonRpc(rpc, "eth_blockNumber");
-      if (/^0x[0-9a-f]+$/i.test(block) && Number.isSafeInteger(Number(block))) {
-        console.log(`Using BSC RPC: ${rpc}`);
-        return { rpc, latest: Number(block) };
+function createBscRequest() {
+  // Share one forward-only provider list across the head, log and receipt reads.
+  let index = 0;
+  return async (method, params, valid) => {
+    while (index < FREE_BSC_RPCS.length) {
+      const rpc = FREE_BSC_RPCS[index];
+      try {
+        const result = await jsonRpc(rpc, method, params);
+        if (valid(result)) return result;
+      } catch {
+        // Retry this same read on the next provider.
       }
-    } catch {
-      console.warn(`BSC RPC failed: ${rpc}`);
+      console.warn(`BSC RPC failed: ${rpc} (${method})`);
+      index++;
     }
-  }
-  throw new Error("No working free BSC RPC");
+    throw new Error("No working free BSC RPC");
+  };
 }
-__name(getFreeBscProvider, "getFreeBscProvider");
-async function getLogs(rpc, params) {
-  return jsonRpc(rpc, "eth_getLogs", [params]);
-}
-__name(getLogs, "getLogs");
-async function getTransactionReceipt(rpc, txHash) {
-  return jsonRpc(rpc, "eth_getTransactionReceipt", [txHash]);
-}
-__name(getTransactionReceipt, "getTransactionReceipt");
+__name(createBscRequest, "createBscRequest");
 const allowedMethods = new Set([
   "getLatestBlockhash", "getRecentBlockhash", "sendTransaction", "getSignatureStatuses",
   "getTransaction", "getAccountInfo", "getBalance", "getTokenAccountBalance",
@@ -251,7 +247,9 @@ var cloudflare_lowest_cost_keeper_default = {
 async function runBscDetection(env) {
   const alphas = await getTrackedBscAlphas(env);
   if (!alphas.length) return;
-  const { rpc, latest } = await getFreeBscProvider();
+  const request = createBscRequest();
+  const latest = Number(await request("eth_blockNumber", [], block =>
+    typeof block === "string" && /^0x[0-9a-f]+$/i.test(block) && Number.isSafeInteger(Number(block))));
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS bsc_scan_state (
     id INTEGER PRIMARY KEY CHECK (id = 1), last_block INTEGER NOT NULL, updated_at INTEGER
   )`).run();
@@ -268,12 +266,12 @@ async function runBscDetection(env) {
     if (!byTopic.has(topic)) byTopic.set(topic, []);
     byTopic.get(topic).push(alpha);
   }
-  const logs = await getLogs(rpc, {
+  const logs = await request("eth_getLogs", [{
     address: PANCAKE_V2_ROUTER,
     fromBlock: "0x" + from.toString(16),
     toBlock: "0x" + end.toString(16),
     topics: [SWAP_TOPIC, null, [...byTopic.keys()]]
-  });
+  }], Array.isArray);
   // Reserve receipt slots before writing anything from an incomplete block.
   logs.sort((a, b) => Number(a.blockNumber) - Number(b.blockNumber));
   const receipts = new Map();
@@ -295,8 +293,7 @@ async function runBscDetection(env) {
     const txHash = log.transactionHash;
     let receipt = receipts.get(txHash);
     if (!receipt) {
-      receipt = await getTransactionReceipt(rpc, txHash);
-      if (!Array.isArray(receipt?.logs)) throw new Error("Missing BSC receipt");
+      receipt = await request("eth_getTransactionReceipt", [txHash], result => Array.isArray(result.logs));
       receipts.set(txHash, receipt);
     }
     for (const alpha of byTopic.get(log.topics[2].toLowerCase())) {
