@@ -4,6 +4,7 @@ import type { LeaderboardResponse } from "./leaderboard";
 
 const FRESH_MS = 5 * 60_000;
 const TTL_SECONDS = 3600;
+const inFlight = new Map<Window, Promise<LeaderboardResponse>>();
 
 type Options = {
   kv?: KvBinding | null;
@@ -31,18 +32,25 @@ export async function getCachedLeaderboard(
 ): Promise<{ data: LeaderboardResponse; status: "hit" | "stale" | "miss" | "bypass" }> {
   const key = `leaderboard-cache:${window}`;
 
-  async function refresh() {
-    const data = await compute(window);
-    if (kv) {
-      try {
-        await kv.put(key, JSON.stringify({ cachedAt: now(), data }), {
-          expirationTtl: TTL_SECONDS,
-        });
-      } catch {
-        // A failed cache write must still return the computed response.
+  function refresh() {
+    const pending = inFlight.get(window);
+    if (pending) return pending;
+
+    const task = (async () => {
+      const data = await compute(window);
+      if (kv) {
+        try {
+          await kv.put(key, JSON.stringify({ cachedAt: now(), data }), {
+            expirationTtl: TTL_SECONDS,
+          });
+        } catch {
+          // A failed cache write must still return the computed response.
+        }
       }
-    }
-    return data;
+      return data;
+    })().finally(() => inFlight.delete(window));
+    inFlight.set(window, task);
+    return task;
   }
 
   if (kv && !bypass) {
