@@ -39,9 +39,16 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
 
   useEffect(() => {
     if (userId) {
-      fetchPendings();
-      const id = setInterval(fetchPendings, 15000);
-      return () => clearInterval(id);
+      const poll = () => {
+        if (!document.hidden) void fetchPendings();
+      };
+      poll();
+      const id = setInterval(poll, 15000);
+      document.addEventListener("visibilitychange", poll);
+      return () => {
+        clearInterval(id);
+        document.removeEventListener("visibilitychange", poll);
+      };
     }
   }, [userId, fetchPendings]);
 

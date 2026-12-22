@@ -1,3 +1,4 @@
+import { z } from "zod";
 
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -21,8 +22,9 @@ async function jsonRpc(url, method, params = []) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
   });
+  if (!res.ok) throw new Error("BSC RPC request failed");
   const json = await res.json();
-  if (json.error) throw new Error(JSON.stringify(json.error));
+  if (json.error || json.result == null) throw new Error("BSC RPC error");
   return json.result;
 }
 __name(jsonRpc, "jsonRpc");
@@ -30,9 +32,9 @@ async function getFreeBscProvider() {
   for (const rpc of FREE_BSC_RPCS) {
     try {
       const block = await jsonRpc(rpc, "eth_blockNumber");
-      if (block) {
+      if (/^0x[0-9a-f]+$/i.test(block) && Number.isSafeInteger(Number(block))) {
         console.log(`Using BSC RPC: ${rpc}`);
-        return rpc;
+        return { rpc, latest: Number(block) };
       }
     } catch {
       console.warn(`BSC RPC failed: ${rpc}`);
@@ -173,6 +175,15 @@ async function warmLeaderboard() {
   }
 }
 
+const eventObject = z.custom(value => value !== null && typeof value === "object" && !Array.isArray(value));
+const webhookBody = z.union([eventObject, z.array(eventObject)]);
+const completionBody = z.object({
+  alpha: z.string().trim().min(1),
+  userId: z.string().optional(),
+  jupiterTx: z.string().nullish(),
+  txHash: z.string().nullish()
+});
+
 var cloudflare_lowest_cost_keeper_default = {
   async scheduled(event, env) {
     console.log("[Keeper] Cron tick");
@@ -212,11 +223,11 @@ var cloudflare_lowest_cost_keeper_default = {
         return Response.json({ pending: res.results || [] }, { headers: { "Cache-Control": "private, no-store" } });
       }
       const data = await request.json().catch(() => null);
-      if (data?.userId !== undefined && !matchesUser(session, data.userId)) {
+      if (typeof data?.userId === "string" && !matchesUser(session, data.userId)) {
         return new Response("Forbidden", { status: 403 });
       }
-      if (typeof data?.alpha !== "string" || !data.alpha.trim()) {
-        return new Response("alpha required", { status: 400 });
+      if (!completionBody.safeParse(data).success) {
+        return new Response("Invalid request", { status: 400 });
       }
       const table = solana ? "pending_solana_mirrors" : "pending_bsc_mirrors";
       const tx = solana ? data.jupiterTx : data.txHash;
@@ -238,22 +249,63 @@ var cloudflare_lowest_cost_keeper_default = {
   }
 };
 async function runBscDetection(env) {
-  const bscRpc = await getFreeBscProvider();
-  const bscAlphas = await getTrackedBscAlphas(env);
-  if (!bscAlphas.length) {
-    console.log("No BSC alphas configured yet");
-    return;
+  const alphas = await getTrackedBscAlphas(env);
+  if (!alphas.length) return;
+  const { rpc, latest } = await getFreeBscProvider();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS bsc_scan_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1), last_block INTEGER NOT NULL, updated_at INTEGER
+  )`).run();
+  const state = await env.DB.prepare("SELECT last_block FROM bsc_scan_state WHERE id = 1").all();
+  const last = state.results[0]?.last_block;
+  const from = last == null ? Math.max(0, latest - 400) : last + 1;
+  if (from > latest) return;
+  let end = Math.min(latest, from + 1999);
+
+  // One topic OR filter gives all alphas the same block boundary.
+  const byTopic = new Map();
+  for (const alpha of alphas) {
+    const topic = "0x" + alpha.address.slice(2).toLowerCase().padStart(64, "0");
+    if (!byTopic.has(topic)) byTopic.set(topic, []);
+    byTopic.get(topic).push(alpha);
   }
-  const latestHex = await jsonRpc(bscRpc, "eth_blockNumber");
-  const latest = parseInt(latestHex, 16);
-  const fromBlock = "0x" + (latest - 400).toString(16);
-  for (const alpha of bscAlphas) {
-    const moves = await fetchBscSwaps(bscRpc, alpha.address.toLowerCase(), fromBlock);
-    for (const move of moves) {
-      const mirrors = await getActiveMirrors(alpha.address, "bsc", env);
-      for (const mirror of mirrors) {
+  const logs = await getLogs(rpc, {
+    address: PANCAKE_V2_ROUTER,
+    fromBlock: "0x" + from.toString(16),
+    toBlock: "0x" + end.toString(16),
+    topics: [SWAP_TOPIC, null, [...byTopic.keys()]]
+  });
+  // Reserve receipt slots before writing anything from an incomplete block.
+  logs.sort((a, b) => Number(a.blockNumber) - Number(b.blockNumber));
+  const receipts = new Map();
+  for (const log of logs) {
+    const block = Number(log.blockNumber);
+    if (!Number.isSafeInteger(block) || block < from || block > end || !log.transactionHash) {
+      throw new Error("Invalid BSC log");
+    }
+    if (receipts.has(log.transactionHash)) continue;
+    if (receipts.size >= 100) {
+      // Finish an oversized first block so retries cannot stall on it.
+      end = block === from ? from : block - 1;
+      break;
+    }
+    receipts.set(log.transactionHash, null);
+  }
+  for (const log of logs) {
+    if (Number(log.blockNumber) > end) break;
+    const txHash = log.transactionHash;
+    let receipt = receipts.get(txHash);
+    if (!receipt) {
+      receipt = await getTransactionReceipt(rpc, txHash);
+      if (!Array.isArray(receipt?.logs)) throw new Error("Missing BSC receipt");
+      receipts.set(txHash, receipt);
+    }
+    for (const alpha of byTopic.get(log.topics[2].toLowerCase())) {
+      const move = parseBscSwap(log, receipt, alpha.address.toLowerCase());
+      if (move.amountIn === "0") continue;
+      alpha.mirrors ??= await getActiveMirrors(alpha.address, "bsc", env);
+      for (const mirror of alpha.mirrors) {
         const scaled = calculateScaled(move.amountIn, mirror.caps);
-        if (BigInt(scaled || "0") <= 0n) continue;
+        if (scaled === "0") continue;
         await storePending({
           userId: mirror.userId,
           alpha: alpha.address,
@@ -261,56 +313,42 @@ async function runBscDetection(env) {
           tokenIn: move.tokenIn,
           tokenOut: move.tokenOut,
           amountIn: scaled,
-          moveTx: move.txHash,
+          moveTx: txHash,
           detectedAt: Date.now()
         }, env);
       }
     }
   }
+  await env.DB.prepare(`INSERT INTO bsc_scan_state (id, last_block, updated_at) VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET last_block = excluded.last_block, updated_at = excluded.updated_at
+    WHERE excluded.last_block > bsc_scan_state.last_block`).bind(end, Date.now()).run();
 }
 __name(runBscDetection, "runBscDetection");
-async function fetchBscSwaps(rpc, alphaAddr, fromBlock) {
-  const padded = "0x" + alphaAddr.slice(2).padStart(64, "0");
-  const logs = await getLogs(rpc, {
-    address: PANCAKE_V2_ROUTER,
-    fromBlock,
-    toBlock: "latest",
-    topics: [SWAP_TOPIC, null, padded]
-  });
-  const moves = [];
-  for (const log of logs) {
-    try {
-      const data = log.data;
-      const amount0In = BigInt("0x" + data.slice(2, 66)).toString();
-      const amount1In = BigInt("0x" + data.slice(66, 130)).toString();
-      // Validate both output words before processing the swap.
-      BigInt("0x" + data.slice(130, 194));
-      BigInt("0x" + data.slice(194, 258));
-      const txHash = log.transactionHash;
-      const receipt = await getTransactionReceipt(rpc, txHash);
-      let tokenIn = "0xUNKNOWN", tokenOut = "0xUNKNOWN", amountIn = "0";
-      const transfers = receipt.logs.filter(
-        (l) => l.topics && l.topics[0] === TRANSFER_TOPIC && (l.topics[1] && l.topics[1].toLowerCase().includes(alphaAddr.slice(2)) || l.topics[2] && l.topics[2].toLowerCase().includes(alphaAddr.slice(2)))
-      );
-      if (transfers.length > 0) {
-        const outT = transfers.find((t) => t.topics[1] && t.topics[1].toLowerCase().includes(alphaAddr.slice(2)));
-        const inT = transfers.find((t) => t.topics[2] && t.topics[2].toLowerCase().includes(alphaAddr.slice(2)));
-        if (outT) {
-          tokenIn = "0x" + outT.address.slice(2).toLowerCase().padStart(40, "0");
-          amountIn = BigInt("0x" + outT.data.slice(2)).toString();
-        }
-        if (inT) tokenOut = "0x" + inT.address.slice(2).toLowerCase().padStart(40, "0");
-      } else {
-        amountIn = BigInt(amount0In) > 0n ? amount0In : amount1In;
-      }
-      moves.push({ txHash, tokenIn, tokenOut, amountIn, block: log.blockNumber });
-    } catch (e) {
-      console.warn("BSC parse error for log", e);
+function parseBscSwap(log, receipt, alphaAddr) {
+  const data = log.data;
+  const amount0In = BigInt("0x" + data.slice(2, 66)).toString();
+  const amount1In = BigInt("0x" + data.slice(66, 130)).toString();
+  // Validate both output words before processing the swap.
+  BigInt("0x" + data.slice(130, 194));
+  BigInt("0x" + data.slice(194, 258));
+  let tokenIn = "0xUNKNOWN", tokenOut = "0xUNKNOWN", amountIn = "0";
+  const transfers = receipt.logs.filter(
+    (l) => l.topics && l.topics[0] === TRANSFER_TOPIC && (l.topics[1] && l.topics[1].toLowerCase().includes(alphaAddr.slice(2)) || l.topics[2] && l.topics[2].toLowerCase().includes(alphaAddr.slice(2)))
+  );
+  if (transfers.length > 0) {
+    const outT = transfers.find((t) => t.topics[1] && t.topics[1].toLowerCase().includes(alphaAddr.slice(2)));
+    const inT = transfers.find((t) => t.topics[2] && t.topics[2].toLowerCase().includes(alphaAddr.slice(2)));
+    if (outT) {
+      tokenIn = "0x" + outT.address.slice(2).toLowerCase().padStart(40, "0");
+      amountIn = BigInt("0x" + outT.data.slice(2)).toString();
     }
+    if (inT) tokenOut = "0x" + inT.address.slice(2).toLowerCase().padStart(40, "0");
+  } else {
+    amountIn = BigInt(amount0In) > 0n ? amount0In : amount1In;
   }
-  return moves.filter((m) => m.amountIn !== "0");
+  return { tokenIn, tokenOut, amountIn };
 }
-__name(fetchBscSwaps, "fetchBscSwaps");
+__name(parseBscSwap, "parseBscSwap");
 async function handleSolanaWebhook(request, env) {
   let events;
   try {
@@ -318,6 +356,7 @@ async function handleSolanaWebhook(request, env) {
   } catch {
     return new Response("Bad JSON", { status: 400 });
   }
+  if (!webhookBody.safeParse(events).success) return new Response("Invalid request", { status: 400 });
   const list = Array.isArray(events) ? events : [events];
   for (const ev of list) {
     try {
@@ -395,20 +434,32 @@ async function getTrackedBscAlphas(env) {
   const res = await env.DB.prepare(
     `SELECT DISTINCT alpha_wallet as address FROM user_mirrors WHERE chain = 'bsc' AND active = 1`
   ).all();
-  if (res.results && res.results.length > 0) {
-    return res.results;
-  }
-  return [{ address: "0x26a6dd9e44b1a095bf64f96dd1351c0b6ff37100" }];
+  return res.results || [];
 }
 __name(getTrackedBscAlphas, "getTrackedBscAlphas");
-function calculateScaled(original, caps = {}) {
-  if (!original) return "0";
-  const per = caps.perTrade || original;
-  return BigInt(per) < BigInt(original) ? per.toString() : original.toString();
+function baseUnits(value) {
+  if (typeof value === "bigint") return value >= 0n ? value : null;
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? BigInt(Math.floor(value)) : null;
+  if (typeof value !== "string") return null;
+  // Keep decimal strings out of floating point, even above MAX_SAFE_INTEGER.
+  const match = /^\+?(?:(\d+)(?:\.\d*)?|\.\d+)$/.exec(value.trim());
+  return match ? BigInt(match[1] || "0") : null;
+}
+__name(baseUnits, "baseUnits");
+function calculateScaled(original, caps) {
+  let amount = 0n;
+  try {
+    amount = baseUnits(original) ?? 0n;
+    const cap = baseUnits(caps?.perTrade);
+    if (cap !== null && cap < amount) amount = cap;
+  } catch {
+    // A malformed cap must not interrupt the batch.
+  }
+  return amount.toString();
 }
 __name(calculateScaled, "calculateScaled");
 export {
+  calculateScaled, getTrackedBscAlphas, runBscDetection,
   cloudflare_lowest_cost_keeper_default as default
 };
 //# sourceMappingURL=cloudflare-lowest-cost-keeper.js.map
-

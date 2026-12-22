@@ -18,7 +18,7 @@ const env = {
   DB: {
     prepare(sql) {
       const stmt = db.prepare(sql);
-      return { all: () => ({ results: stmt.all() }), bind: (...args) => ({
+      return { run: () => stmt.run(), all: () => ({ results: stmt.all() }), bind: (...args) => ({
         run: () => {
           const result = stmt.run(...args);
           if (/INSERT .*INTO pending_/i.test(sql) && result.changes === 0) ignoredPending++;
@@ -130,10 +130,10 @@ globalThis.fetch = async (url, options) => {
     if (url.includes("window=90d")) throw new Error("simulated fetch failure");
     return new Response(null, { status: 200 });
   }
-  const { method } = JSON.parse(options.body);
+  const { method, params } = JSON.parse(options.body);
   const responses = {
     eth_blockNumber: "0x1000",
-    eth_getLogs: [{ data: "0x" + "1".padStart(64, "0") + "0".repeat(192), transactionHash: "move" }],
+    eth_getLogs: [{ blockNumber: "0x1000", topics: [null, null, params[0]?.topics?.[2][0]], data: "0x" + "1".padStart(64, "0") + "0".repeat(192), transactionHash: "move" }],
     eth_getTransactionReceipt: { logs: [] }
   };
   return Response.json({ result: responses[method] });
@@ -189,7 +189,11 @@ for (const [path, chain] of [["/record-solana-mirror", "solana"], ["/mark-bsc-mi
   assert.equal(done.status, 200);
   assert.equal(await done.text(), "ok");
   if (chain === "solana") await replay();
-  else await worker.scheduled({}, env);
+  else {
+    // Replay the same block to exercise the unique index despite the new cursor.
+    db.exec("UPDATE bsc_scan_state SET last_block = 4095");
+    await worker.scheduled({}, env);
+  }
   const rows = db.prepare(`SELECT * FROM ${table}`).all();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, "done");

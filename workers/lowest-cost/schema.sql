@@ -17,3 +17,9 @@ CREATE TABLE IF NOT EXISTS bsc_moves (id INTEGER PRIMARY KEY, wallet TEXT, tx_ha
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_solana_user_sig ON pending_solana_mirrors(user_id, move_signature);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_bsc_user_tx ON pending_bsc_mirrors(user_id, move_tx);
+
+CREATE TABLE IF NOT EXISTS bsc_scan_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  last_block INTEGER NOT NULL,
+  updated_at INTEGER
+);

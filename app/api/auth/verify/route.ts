@@ -1,9 +1,12 @@
+import { verificationRequest } from "@/lib/validation";
 import {
   authError, createSessionToken, sessionCookie, sessionSecret, verifyChallengeAndSignature,
 } from "@/lib/wallet-auth";
 
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => null);
+  const parsed = verificationRequest.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: "Invalid request" }, { status: 400 });
+  const body = parsed.data;
   try {
     if (!await verifyChallengeAndSignature(body)) {
       return Response.json({ error: "Invalid or expired challenge or signature" }, { status: 401 });

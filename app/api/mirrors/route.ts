@@ -5,6 +5,7 @@ import {
   upsertMirror,
 } from "@/lib/storage";
 import { defaultLiveMirrorChainKeys } from "@/lib/execution-config";
+import { mirrorIds, mirrorMutation } from "@/lib/validation";
 import type { MirrorConfig } from "@/lib/types";
 import {
   authError,
@@ -54,7 +55,9 @@ async function authorizeMutation(request: Request) {
       return error("Forbidden", 403);
     }
   }
-  return { session, params, body };
+  const parsed = mirrorMutation.safeParse(body);
+  if (!parsed.success) return error("Invalid request", 400);
+  return { session, params, body: parsed.data };
 }
 
 export async function POST(request: Request) {
@@ -69,7 +72,7 @@ export async function POST(request: Request) {
     allowedChains = defaultLiveMirrorChainKeys(),
   } = auth.body;
 
-  if (typeof alphaWallet !== "string" || !alphaWallet.trim()) {
+  if (!alphaWallet) {
     return error("Missing alphaWallet", 400);
   }
 
@@ -97,13 +100,8 @@ export async function PATCH(request: Request) {
   if (auth instanceof Response) return auth;
   const { session, body } = auth;
 
-  if (Array.isArray(body.ids)) {
-    if (!body.ids.length || !body.ids.every((id: unknown) => typeof id === "string" && id)) {
-      return error("Missing or invalid mirror ids", 400);
-    }
-    if (body.status !== "active" && body.status !== "paused") {
-      return error("Invalid status", 400);
-    }
+  if (body.ids) {
+    if (!body.status) return error("Missing status", 400);
     const result = await updateMirrorsStatus(body.ids, session.sub, body.status);
     if (result.forbidden.length) return error("Forbidden", 403);
     if (!result.updated.length) return error("No mirrors updated", 404);
@@ -134,13 +132,13 @@ export async function DELETE(request: Request) {
   const auth = await authorizeMutation(request);
   if (auth instanceof Response) return auth;
   const { session, body, params } = auth;
-  const ids = params.get("ids")?.split(",").map((id) => id.trim()).filter(Boolean)
-    ?? (params.has("id") ? [params.get("id")] : body.ids ?? [body.id]);
-  if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string" && id)) {
-    return error("Missing or invalid mirror ids", 400);
-  }
+  const parsed = mirrorIds.safeParse(
+    params.get("ids")?.split(",").map(id => id.trim()).filter(Boolean) ??
+      (params.has("id") ? [params.get("id")] : body.ids ?? [body.id]),
+  );
+  if (!parsed.success) return error("Missing or invalid mirror ids", 400);
 
-  const result = await deleteMirrors(ids, session.sub);
+  const result = await deleteMirrors(parsed.data, session.sub);
   if (result.forbidden.length) return error("Forbidden", 403);
   if (!result.removed.length) return error("No mirrors removed", 404);
   return Response.json({ ok: true, ...result });
