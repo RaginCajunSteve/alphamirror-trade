@@ -4,11 +4,11 @@ import { createRpcClientFactory, DEPRIORITIZED_HOSTS } from "./shared/rpc-client
 const DEFAULT_RPC: Record<Chain, string[]> = {
   ethereum: ["https://ethereum.publicnode.com"],
   base: ["https://base.drpc.org", "https://mainnet.base.org"],
-  arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum.llamarpc.com"],
+  arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
   polygon: ["https://polygon-rpc.com", "https://polygon-bor-rpc.publicnode.com"],
   unichain: ["https://mainnet.unichain.org"],
   linea: ["https://rpc.linea.build"],
-  blast: ["https://rpc.blast.io"],
+  blast: ["https://blast.api.pocket.network"],
   optimism: ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"],
   bsc: ["https://bsc-dataseed.binance.org", "https://bsc-rpc.publicnode.com"],
   avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com"],

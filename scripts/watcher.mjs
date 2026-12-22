@@ -63,7 +63,7 @@ const defaultRpcUrls = {
   ],
   arbitrum: [
     "https://arb1.arbitrum.io/rpc",
-    "https://arbitrum.llamarpc.com",
+    "https://arbitrum-one-rpc.publicnode.com",
     "https://arbitrum.publicnode.com",
   ],
 };

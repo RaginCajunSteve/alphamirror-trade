@@ -11,8 +11,8 @@ const DEFAULT_RPC = {
     "https://mainnet.base.org",
   ],
   arbitrum: [
-    "https://arbitrum.llamarpc.com",
     "https://arb1.arbitrum.io/rpc",
+    "https://arbitrum-one-rpc.publicnode.com",
     "https://arbitrum.publicnode.com",
   ],
   polygon: [
@@ -29,8 +29,7 @@ const DEFAULT_RPC = {
     "https://linea.drpc.org",
   ],
   blast: [
-    "https://rpc.blast.io",
-    "https://blast.drpc.org",
+    "https://blast.api.pocket.network",
   ],
   optimism: [
     "https://mainnet.optimism.io",

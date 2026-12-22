@@ -18,7 +18,7 @@ export const WATCH_VIEM_CHAINS = {
 const DEFAULT_WATCH_RPC = {
   ethereum: ["https://ethereum.publicnode.com", "https://rpc.ankr.com/eth"],
   base: ["https://mainnet.base.org", "https://base.llamarpc.com"],
-  arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum.llamarpc.com"],
+  arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
   optimism: ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"],
 };
 

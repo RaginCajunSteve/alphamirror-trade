@@ -24,6 +24,6 @@
     "INDEXER_WATCH_CHAINS": "ethereum,arbitrum,polygon,unichain,linea,blast",
     "RPC_URL_ETHEREUM": "https://ethereum.publicnode.com",
     "RPC_URL_BASE": "https://base-rpc.publicnode.com",
-    "RPC_URL_ARBITRUM": "https://arbitrum.llamarpc.com"
+    "RPC_URL_ARBITRUM": "https://arbitrum-one-rpc.publicnode.com"
   }
 }
