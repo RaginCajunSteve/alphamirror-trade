@@ -1,12 +1,35 @@
 import { createConfig, createStorage, http } from "wagmi";
 import { mainnet, base, baseSepolia, arbitrum, optimism } from "wagmi/chains";
-import { injected, metaMask } from "wagmi/connectors";
+import { injected, metaMask, walletConnect } from "wagmi/connectors";
+
+// Public client-side Reown / WalletConnect project ID (not a secret).
+export const WALLETCONNECT_PROJECT_ID =
+  process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "3d03addecc75f505f1afbc19bd1e8be8";
 
 export const wagmiConfig = createConfig({
   chains: [mainnet, base, baseSepolia, arbitrum, optimism],
   connectors: [
     metaMask(),
     injected({ shimDisconnect: true }),
+    // The WalletConnect provider (and its QR modal) is loaded lazily, only in the
+    // browser when the connector is used, so SSR on Cloudflare Workers is unaffected.
+    // Browser only: wagmi runs connector setup() during SSR/prerender, and the
+    // WalletConnect provider touches indexedDB, which does not exist on the server.
+    ...(typeof window !== "undefined"
+      ? [
+          walletConnect({
+            projectId: WALLETCONNECT_PROJECT_ID,
+            showQrModal: true,
+            metadata: {
+              name: "AlphaMirror",
+              description:
+                "Identify top crypto wallets and mirror their strategies with your own wallet.",
+              url: "https://alphamirror.trade",
+              icons: ["https://alphamirror.trade/favicon.ico"],
+            },
+          }),
+        ]
+      : []),
   ],
   transports: {
     [mainnet.id]: http(),

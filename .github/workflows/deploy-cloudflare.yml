@@ -69,6 +69,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           # Any additional public vars can be overridden here or come from wrangler.jsonc
           # NEXT_PUBLIC_APP_URL is already in wrangler.jsonc
+          # Public Reown / WalletConnect project ID (client-side identifier, not a secret).
+          NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "3d03addecc75f505f1afbc19bd1e8be8"
 
       # The lowest-cost Worker (BSC/Solana detection, /pending-* routes) is not covered above.
       # Deploy it together with the main app so its fixes actually reach production.

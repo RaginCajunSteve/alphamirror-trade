@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ConnectSolana, WalletGate } from "@/components/WalletGate";
+import { EvmWalletPicker } from "@/components/WalletConnectButton";
 import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import type { MirrorConfig, MirrorExecution, PlanId, Subscription } from "@/lib/types";
 import { formatAddress } from "@/lib/scoring";
@@ -110,6 +111,9 @@ export default function DashboardPage() {
       <div className="rounded-xl border border-border bg-surface p-8 text-center">
         <h1 className="text-2xl font-bold">Dashboard</h1>
         <p className="mt-4 text-muted">Connect your wallet to view active mirrors.</p>
+        <div className="mx-auto mt-4 max-w-sm text-left">
+          <EvmWalletPicker />
+        </div>
         <ConnectSolana />
       </div>
     );

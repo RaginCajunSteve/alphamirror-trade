@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ConnectSolana, WalletGate } from "@/components/WalletGate";
+import { EvmWalletPicker } from "@/components/WalletConnectButton";
 import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import {
   useAccount,
@@ -36,6 +37,9 @@ export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
     return (
       <div className="rounded-xl border border-border bg-surface p-6 text-center">
         <p className="text-muted">Connect your wallet to configure mirroring.</p>
+        <div className="mx-auto mt-4 max-w-sm text-left">
+          <EvmWalletPicker />
+        </div>
         <ConnectSolana />
       </div>
     );
