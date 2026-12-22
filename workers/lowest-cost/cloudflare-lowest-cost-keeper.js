@@ -58,11 +58,345 @@ const HELIUS_SENDER_URL = "https://beta.helius-rpc.com/fast";
 const HELIUS_API_BASE = "https://api.helius.xyz";
 const JUPITER_QUOTE_API = "https://lite-api.jup.ag/swap/v1/quote";
 const JUPITER_SWAP_API = "https://lite-api.jup.ag/swap/v1/swap";
-const DFLOW_ORDER_API = "https://dev-quote-api.dflow.net/order";
+const DFLOW_PROD_ORDER_API = "https://quote-api.dflow.net/order";
+const DFLOW_DEV_ORDER_API = "https://dev-quote-api.dflow.net/order";
+const JUPITER_SHIELD_API = "https://lite-api.jup.ag/ultra/v1/shield";
 const JUPITER_V6_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
+const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111";
+const HELIUS_SENDER_TIP_ACCOUNTS = [
+  "4ACfpUFoaSD9bfPdeu6DBt89gB6ENTeHBXCAi87NhDEE",
+  "D2L6yPZ2FmmmTKPgzaMKdhu6EWZcTpLy1Vhx8uvZe7NZ",
+  "9bnz4RShgq1hAnLnZbP8kbgBg1kEmcJBYQq3gQbmnSta",
+  "5VY91ws6B2hMmBFRsXkoAAdsPHBJwRfBht4DXox3xkwn",
+  "2nyhqdwKcJZR2vcqCyrYsaPVdAnFoJjiksCXJ7hfEYgD",
+  "2q5pghRs6arqVjRvT5gfgWfWcHWmw1ZuCzphgd5KfWGJ",
+  "wyvPkWjVZz1M8fHQnMMCDTQDbkManefNNhweYk5WkcF",
+  "3KCKozbAaF75qEU33jtzozcJ29yJuaLJTy2jFdzUY8bT",
+  "4vieeGHPYPG2MmyPRcYjdiDmmhN3ww7hsFNap8pVN3Ey",
+  "4TQLFNWK8AovT1gFvda5jfw2oJeRMKEmw7aH6MGBJ3or"
+];
+const SENDER_SWQOS_MIN_TIP_LAMPORTS = 5_000;
+const SENDER_MAX_MIN_TIP_LAMPORTS = 1_000_000;
 const MIN_PRIORITY_MICRO_LAMPORTS = 1_000;
 const MAX_PRIORITY_MICRO_LAMPORTS = 2_000_000;
 const DEFAULT_PRIORITY_MICRO_LAMPORTS = 50_000;
+const TOKEN_META_CACHE = new Map();
+const TOKEN_META_TTL_MS = 6 * 60 * 60 * 1000;
+
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BASE58_MAP = new Uint8Array(128).fill(255);
+for (let i = 0; i < BASE58_ALPHABET.length; i++) BASE58_MAP[BASE58_ALPHABET.charCodeAt(i)] = i;
+
+function base58Decode(str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    const val = code < 128 ? BASE58_MAP[code] : 255;
+    if (val === 255) throw new Error("Invalid base58 character");
+    let carry = val;
+    for (let j = 0; j < bytes.length; j++) {
+      carry += bytes[j] * 58;
+      bytes[j] = carry & 0xff;
+      carry >>= 8;
+    }
+    while (carry > 0) {
+      bytes.push(carry & 0xff);
+      carry >>= 8;
+    }
+  }
+  for (let i = 0; i < str.length && str[i] === "1"; i++) bytes.push(0);
+  return new Uint8Array(bytes.reverse());
+}
+
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function readCompactU16(buf, pos) {
+  let val = 0, shift = 0, len = 0;
+  while (true) {
+    if (pos + len >= buf.length) throw new Error("Truncated compact-u16");
+    const b = buf[pos + len];
+    val |= (b & 0x7f) << shift;
+    len++;
+    if ((b & 0x80) === 0) break;
+    shift += 7;
+    if (len > 3) throw new Error("Invalid compact-u16");
+  }
+  return { val, next: pos + len };
+}
+
+function writeCompactU16(out, val) {
+  let v = val;
+  while (true) {
+    let elem = v & 0x7f;
+    v >>= 7;
+    if (v === 0) {
+      out.push(elem);
+      return;
+    }
+    out.push(elem | 0x80);
+  }
+}
+
+function parseSolanaTransaction(base64Tx) {
+  const buf = base64ToBytes(base64Tx);
+  let pos = 0;
+  const sigCount = readCompactU16(buf, pos);
+  pos = sigCount.next;
+  if (sigCount.val < 1 || pos + sigCount.val * 64 > buf.length) throw new Error("Invalid signatures");
+  const signatures = [];
+  for (let i = 0; i < sigCount.val; i++) {
+    signatures.push(buf.slice(pos, pos + 64));
+    pos += 64;
+  }
+  if (pos >= buf.length) throw new Error("Missing message");
+  let version = "legacy";
+  if ((buf[pos] & 0x80) !== 0) {
+    const v = buf[pos] & 0x7f;
+    if (v !== 0) throw new Error("Unsupported tx version: " + v);
+    version = 0;
+    pos++;
+  }
+  if (pos + 3 > buf.length) throw new Error("Truncated header");
+  const numRequiredSignatures = buf[pos++];
+  const numReadonlySignedAccounts = buf[pos++];
+  const numReadonlyUnsignedAccounts = buf[pos++];
+  const keyCount = readCompactU16(buf, pos);
+  pos = keyCount.next;
+  if (pos + keyCount.val * 32 + 32 > buf.length) throw new Error("Truncated account keys");
+  const staticAccountKeys = [];
+  for (let i = 0; i < keyCount.val; i++) {
+    staticAccountKeys.push(buf.slice(pos, pos + 32));
+    pos += 32;
+  }
+  const recentBlockhash = buf.slice(pos, pos + 32);
+  pos += 32;
+  const ixCount = readCompactU16(buf, pos);
+  pos = ixCount.next;
+  const instructions = [];
+  for (let i = 0; i < ixCount.val; i++) {
+    if (pos >= buf.length) throw new Error("Truncated instruction");
+    const programIdIndex = buf[pos++];
+    const accLen = readCompactU16(buf, pos);
+    pos = accLen.next;
+    const accountKeyIndexes = Array.from(buf.slice(pos, pos + accLen.val));
+    pos += accLen.val;
+    const dataLen = readCompactU16(buf, pos);
+    pos = dataLen.next;
+    const data = buf.slice(pos, pos + dataLen.val);
+    pos += dataLen.val;
+    instructions.push({ programIdIndex, accountKeyIndexes, data });
+  }
+  const addressTableLookups = [];
+  if (version === 0) {
+    const atlCount = readCompactU16(buf, pos);
+    pos = atlCount.next;
+    for (let i = 0; i < atlCount.val; i++) {
+      if (pos + 32 > buf.length) throw new Error("Truncated ATL");
+      const accountKey = buf.slice(pos, pos + 32);
+      pos += 32;
+      const wLen = readCompactU16(buf, pos);
+      pos = wLen.next;
+      const writableIndexes = buf.slice(pos, pos + wLen.val);
+      pos += wLen.val;
+      const rLen = readCompactU16(buf, pos);
+      pos = rLen.next;
+      const readonlyIndexes = buf.slice(pos, pos + rLen.val);
+      pos += rLen.val;
+      addressTableLookups.push({ accountKey, writableIndexes, readonlyIndexes });
+    }
+  }
+  if (pos !== buf.length) throw new Error("Trailing transaction bytes");
+  return {
+    signatures,
+    version,
+    numRequiredSignatures,
+    numReadonlySignedAccounts,
+    numReadonlyUnsignedAccounts,
+    staticAccountKeys,
+    recentBlockhash,
+    instructions,
+    addressTableLookups
+  };
+}
+
+function serializeSolanaTransaction(tx) {
+  const out = [];
+  writeCompactU16(out, tx.signatures.length);
+  for (const sig of tx.signatures) for (let i = 0; i < sig.length; i++) out.push(sig[i]);
+  if (tx.version === 0) out.push(0x80);
+  out.push(tx.numRequiredSignatures, tx.numReadonlySignedAccounts, tx.numReadonlyUnsignedAccounts);
+  writeCompactU16(out, tx.staticAccountKeys.length);
+  for (const k of tx.staticAccountKeys) for (let i = 0; i < k.length; i++) out.push(k[i]);
+  for (let i = 0; i < tx.recentBlockhash.length; i++) out.push(tx.recentBlockhash[i]);
+  writeCompactU16(out, tx.instructions.length);
+  for (const ix of tx.instructions) {
+    out.push(ix.programIdIndex);
+    writeCompactU16(out, ix.accountKeyIndexes.length);
+    for (const idx of ix.accountKeyIndexes) out.push(idx);
+    writeCompactU16(out, ix.data.length);
+    for (let i = 0; i < ix.data.length; i++) out.push(ix.data[i]);
+  }
+  if (tx.version === 0) {
+    writeCompactU16(out, tx.addressTableLookups.length);
+    for (const atl of tx.addressTableLookups) {
+      for (let i = 0; i < atl.accountKey.length; i++) out.push(atl.accountKey[i]);
+      writeCompactU16(out, atl.writableIndexes.length);
+      for (let i = 0; i < atl.writableIndexes.length; i++) out.push(atl.writableIndexes[i]);
+      writeCompactU16(out, atl.readonlyIndexes.length);
+      for (let i = 0; i < atl.readonlyIndexes.length; i++) out.push(atl.readonlyIndexes[i]);
+    }
+  }
+  return bytesToBase64(new Uint8Array(out));
+}
+
+function ensureStaticAccount(tx, pubkeyBase58, isWritable) {
+  const target = base58Decode(pubkeyBase58);
+  if (target.length !== 32) throw new Error("Invalid 32-byte pubkey");
+  const existingIdx = tx.staticAccountKeys.findIndex(k => k.length === 32 && k.every((b, i) => b === target[i]));
+  if (existingIdx !== -1) {
+    const writableUnsignedEnd = tx.staticAccountKeys.length - tx.numReadonlyUnsignedAccounts;
+    if (!isWritable || existingIdx < writableUnsignedEnd) return existingIdx;
+    // Promote readonly unsigned account to writable unsigned by moving it before readonly unsigned section
+    tx.staticAccountKeys.splice(existingIdx, 1);
+    tx.staticAccountKeys.splice(writableUnsignedEnd, 0, target);
+    tx.numReadonlyUnsignedAccounts -= 1;
+    const remap = (idx) => {
+      if (idx === existingIdx) return writableUnsignedEnd;
+      if (idx >= writableUnsignedEnd && idx < existingIdx) return idx + 1;
+      return idx;
+    };
+    for (const ix of tx.instructions) {
+      ix.programIdIndex = remap(ix.programIdIndex);
+      ix.accountKeyIndexes = ix.accountKeyIndexes.map(remap);
+    }
+    return writableUnsignedEnd;
+  }
+  const insertAt = isWritable
+    ? tx.staticAccountKeys.length - tx.numReadonlyUnsignedAccounts
+    : tx.staticAccountKeys.length;
+  tx.staticAccountKeys.splice(insertAt, 0, target);
+  if (!isWritable) tx.numReadonlyUnsignedAccounts += 1;
+  for (const ix of tx.instructions) {
+    if (ix.programIdIndex >= insertAt) ix.programIdIndex += 1;
+    for (let i = 0; i < ix.accountKeyIndexes.length; i++) {
+      if (ix.accountKeyIndexes[i] >= insertAt) ix.accountKeyIndexes[i] += 1;
+    }
+  }
+  return insertAt;
+}
+
+function appendSenderTipInstruction(base64Tx, tipAccountBase58, tipLamports) {
+  const tx = parseSolanaTransaction(base64Tx);
+  const tipIdx = ensureStaticAccount(tx, tipAccountBase58, true);
+  const sysProgIdx = ensureStaticAccount(tx, SYSTEM_PROGRAM_ID, false);
+  const data = new Uint8Array(12);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, 2, true); // SystemProgram::Transfer
+  view.setBigUint64(4, BigInt(tipLamports), true);
+  tx.instructions.push({
+    programIdIndex: sysProgIdx,
+    accountKeyIndexes: [0, tipIdx],
+    data
+  });
+  return serializeSolanaTransaction(tx);
+}
+
+function readComputeUnitLimit(base64Tx) {
+  try {
+    const tx = parseSolanaTransaction(base64Tx);
+    const cbKey = base58Decode(COMPUTE_BUDGET_PROGRAM_ID);
+    const cbIdx = tx.staticAccountKeys.findIndex(k => k.length === 32 && k.every((b, i) => b === cbKey[i]));
+    if (cbIdx === -1) return null;
+    for (const ix of tx.instructions) {
+      if (ix.programIdIndex === cbIdx && ix.data.length === 5 && ix.data[0] === 2) {
+        return new DataView(ix.data.buffer, ix.data.byteOffset, ix.data.byteLength).getUint32(1, true);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function patchComputeUnitLimit(base64Tx, newUnits) {
+  const tx = parseSolanaTransaction(base64Tx);
+  const cbIdx = ensureStaticAccount(tx, COMPUTE_BUDGET_PROGRAM_ID, false);
+  for (const ix of tx.instructions) {
+    if (ix.programIdIndex === cbIdx && ix.data.length === 5 && ix.data[0] === 2) {
+      const updated = new Uint8Array(5);
+      updated[0] = 2;
+      new DataView(updated.buffer).setUint32(1, newUnits >>> 0, true);
+      ix.data = updated;
+      return serializeSolanaTransaction(tx);
+    }
+  }
+  const data = new Uint8Array(5);
+  data[0] = 2;
+  new DataView(data.buffer).setUint32(1, newUnits >>> 0, true);
+  tx.instructions.unshift({
+    programIdIndex: cbIdx,
+    accountKeyIndexes: [],
+    data
+  });
+  return serializeSolanaTransaction(tx);
+}
+
+function pickHeliusSenderTipAccount() {
+  const bytes = new Uint8Array(1);
+  crypto.getRandomValues(bytes);
+  return HELIUS_SENDER_TIP_ACCOUNTS[bytes[0] % HELIUS_SENDER_TIP_ACCOUNTS.length];
+}
+
+function parseRetryAfterMs(res) {
+  const hdr = res?.headers?.get?.("retry-after");
+  if (!hdr) return null;
+  const sec = Number(hdr);
+  if (Number.isFinite(sec) && sec > 0) return Math.min(2_000, Math.max(150, Math.round(sec * 1000)));
+  const dateMs = Date.parse(hdr);
+  if (Number.isFinite(dateMs)) {
+    const diff = dateMs - Date.now();
+    if (diff > 0) return Math.min(2_000, Math.max(150, diff));
+  }
+  return null;
+}
+
+function sleepMs(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function fetchWithBackoff(url, options, { max429Retries = 2, max5xxRetries = 0 } = {}) {
+  let attempt429 = 0;
+  let attempt5xx = 0;
+  while (true) {
+    const res = await fetch(url, options);
+    if (res.status === 429 && attempt429 < max429Retries) {
+      const retryMs = parseRetryAfterMs(res) ?? Math.min(2_000, 250 * (2 ** attempt429) + Math.floor(Math.random() * 80));
+      attempt429++;
+      await sleepMs(retryMs);
+      continue;
+    }
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt5xx < max5xxRetries) {
+      const waitMs = Math.min(1_500, 200 * (2 ** attempt5xx));
+      attempt5xx++;
+      await sleepMs(waitMs);
+      continue;
+    }
+    return res;
+  }
+}
 
 const allowedMethods = new Set([
   "getLatestBlockhash", "getRecentBlockhash", "sendTransaction", "getSignatureStatuses",
@@ -137,14 +471,16 @@ async function proxySolana(request, env) {
   const key = encodeURIComponent(env.HELIUS_API_KEY);
   const endpoints = getHeliusRpcEndpoints(env);
   const serialized = JSON.stringify(payload);
-  for (const base of endpoints) {
+  for (let i = 0; i < endpoints.length; i++) {
+    const base = endpoints[i];
+    const hasFallback = i < endpoints.length - 1;
     try {
-      const upstream = await fetch(base + "/?api-key=" + key, {
+      const upstream = await fetchWithBackoff(base + "/?api-key=" + key, {
         method: "POST",
         redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: serialized
-      });
+      }, { max429Retries: 2, max5xxRetries: hasFallback ? 0 : 1 });
       if (!upstream.ok) continue;
       const body = await upstream.text();
       const rpc = JSON.parse(body);
@@ -440,15 +776,17 @@ async function callHeliusRpc(env, method, params) {
   const key = encodeURIComponent(env.HELIUS_API_KEY);
   const endpoints = getHeliusRpcEndpoints(env);
   let lastError = "Helius RPC unavailable";
-  for (const base of endpoints) {
+  for (let i = 0; i < endpoints.length; i++) {
+    const base = endpoints[i];
+    const hasFallback = i < endpoints.length - 1;
     try {
-      const res = await fetch(base + "/?api-key=" + key, {
+      const res = await fetchWithBackoff(base + "/?api-key=" + key, {
         method: "POST",
         redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: "am-1", method, params }),
         signal: AbortSignal.timeout(8_000)
-      });
+      }, { max429Retries: 2, max5xxRetries: hasFallback ? 0 : 1 });
       if (!res.ok) {
         lastError = "HTTP " + res.status;
         continue;
@@ -674,26 +1012,197 @@ async function fetchWalletBalances(address, env) {
   };
 }
 
+function summarizeParsedEventSwap(item, walletAddress) {
+  const parsed = item?.parsed;
+  if (!parsed || typeof parsed !== "object") return null;
+  const summary = parsed.summary;
+  const pd = summary?.parsedData;
+  const isSummarySwap = summary?.type === "swap" || pd?.type === "swap";
+  let tokenIn = typeof pd?.input_mint === "string" ? pd.input_mint : null;
+  let amountIn = pd?.in_amount != null ? String(pd.in_amount) : null;
+  let tokenOut = typeof pd?.output_mint === "string" ? pd.output_mint : null;
+  let amountOut = pd?.actual_out_amount != null ? String(pd.actual_out_amount) : (pd?.out_amount != null ? String(pd.out_amount) : null);
+
+  if (!tokenIn || !tokenOut) {
+    const txs = Array.isArray(parsed.tokenTransfers) ? parsed.tokenTransfers : [];
+    const ntxs = Array.isArray(parsed.nativeTransfers) ? parsed.nativeTransfers : [];
+    const wallet = walletAddress || parsed.feePayer || "";
+    const outTok = txs.find(t => t?.fromUserAccount === wallet && t?.mint);
+    const inTok = txs.find(t => t?.toUserAccount === wallet && t?.mint);
+    const outNat = ntxs.find(t => t?.fromUserAccount === wallet && Number(t?.amount) > 10_000);
+    const inNat = ntxs.find(t => t?.toUserAccount === wallet && Number(t?.amount) > 10_000);
+    if (!tokenIn && outTok) {
+      tokenIn = outTok.mint;
+      amountIn = outTok.rawTokenAmount != null ? String(outTok.rawTokenAmount) : null;
+    } else if (!tokenIn && outNat) {
+      tokenIn = "So11111111111111111111111111111111111111112";
+      amountIn = String(outNat.amount);
+    }
+    if (!tokenOut && inTok) {
+      tokenOut = inTok.mint;
+      amountOut = inTok.rawTokenAmount != null ? String(inTok.rawTokenAmount) : null;
+    } else if (!tokenOut && inNat) {
+      tokenOut = "So11111111111111111111111111111111111111112";
+      amountOut = String(inNat.amount);
+    }
+  }
+
+  if (!isSummarySwap && !(tokenIn && tokenOut && tokenIn !== tokenOut)) return null;
+  const sig = typeof item?.signature === "string" ? item.signature : "";
+  if (!sig) return null;
+  const proto = typeof pd?.protocol === "string" && pd.protocol ? pd.protocol.toUpperCase() : "SOLANA";
+  return {
+    signature: sig,
+    timestamp: Number(parsed.blockTime) || 0,
+    source: proto,
+    description: typeof summary?.description === "string" ? summary.description.slice(0, 180) : "",
+    wallet: parsed.feePayer || walletAddress || "",
+    tokenIn,
+    amountIn,
+    tokenOut,
+    amountOut,
+    feeLamports: Number(parsed.fee) || 0,
+    decodedError: parsed.decodedError ?? null
+  };
+}
+
 async function fetchRecentSwaps(address, env) {
   const key = encodeURIComponent(env.HELIUS_API_KEY);
   try {
-    const res = await fetch(
-      HELIUS_API_BASE + "/v0/addresses/" + encodeURIComponent(address) + "/transactions?api-key=" + key + "&type=SWAP&limit=10",
+    // Parsed Events v1: 10 credits/call (10x cheaper than legacy Enhanced v0 at 100 credits/call)
+    const res = await fetchWithBackoff(
+      HELIUS_API_BASE + "/v1/parsed-events/transaction-history?api-key=" + key,
       {
-        headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
-        signal: AbortSignal.timeout(6_000)
-      }
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+        body: JSON.stringify({ address, limit: 25 }),
+        signal: AbortSignal.timeout(6_500)
+      },
+      { max429Retries: 1, max5xxRetries: 0 }
     );
     if (!res.ok) return { swaps: [], unavailable: true };
-    const list = await res.json();
-    if (!Array.isArray(list)) return { swaps: [], unavailable: false };
-    return {
-      swaps: list.slice(0, 10).map(ev => summarizeEnhancedSwap(ev, address)).filter(s => s.signature),
-      unavailable: false
-    };
+    const body = await res.json();
+    const list = Array.isArray(body?.data) ? body.data : (Array.isArray(body) ? body : []);
+    const swaps = [];
+    for (const item of list) {
+      const s = item?.parsed ? summarizeParsedEventSwap(item, address) : summarizeEnhancedSwap(item, address);
+      if (s && s.signature) swaps.push(s);
+      if (swaps.length >= 10) break;
+    }
+    return { swaps, unavailable: false, swapsSource: "parsed-events-v1" };
   } catch {
     return { swaps: [], unavailable: true };
   }
+}
+
+async function fetchWalletLabelsAndFunding(address, env) {
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  const headers = { "Accept": "application/json", "User-Agent": "alphamirror/1.0" };
+  const [idRes, fundRes] = await Promise.all([
+    fetchWithBackoff(HELIUS_API_BASE + "/v1/wallet/" + encodeURIComponent(address) + "/identity?api-key=" + key, {
+      headers,
+      signal: AbortSignal.timeout(5_000)
+    }, { max429Retries: 1 }).catch(() => null),
+    fetchWithBackoff(HELIUS_API_BASE + "/v1/wallet/" + encodeURIComponent(address) + "/funded-by?api-key=" + key, {
+      headers,
+      signal: AbortSignal.timeout(5_000)
+    }, { max429Retries: 1 }).catch(() => null)
+  ]);
+  const identity = idRes?.ok ? await idRes.json().catch(() => null) : null;
+  const fundedBy = fundRes?.ok ? await fundRes.json().catch(() => null) : null;
+  return {
+    identity: identity ? {
+      name: typeof identity.name === "string" ? identity.name : null,
+      category: typeof identity.category === "string" ? identity.category : null,
+      type: typeof identity.type === "string" ? identity.type : "unknown",
+      tags: Array.isArray(identity.tags) ? identity.tags.slice(0, 6) : []
+    } : null,
+    fundedBy: fundedBy && typeof fundedBy.funder === "string" ? {
+      funder: fundedBy.funder,
+      funderName: typeof fundedBy.funderName === "string" ? fundedBy.funderName : null,
+      funderType: typeof fundedBy.funderType === "string" ? fundedBy.funderType : null,
+      amount: typeof fundedBy.amount === "number" ? fundedBy.amount : null,
+      symbol: typeof fundedBy.symbol === "string" ? fundedBy.symbol : "SOL",
+      date: typeof fundedBy.date === "string" ? fundedBy.date : null
+    } : null
+  };
+}
+
+async function parseSolanaFill(signature, env) {
+  if (!env?.HELIUS_API_KEY || !solanaSigSchema.safeParse(signature).success) return null;
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  try {
+    const res = await fetchWithBackoff(
+      HELIUS_API_BASE + "/v1/parsed-events/transactions?api-key=" + key,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+        body: JSON.stringify({ transactions: [signature] }),
+        signal: AbortSignal.timeout(4_500)
+      },
+      { max429Retries: 1 }
+    );
+    if (!res.ok) return null;
+    const list = await res.json();
+    const item = Array.isArray(list) ? list[0] : (Array.isArray(list?.data) ? list.data[0] : null);
+    if (!item?.parsed) return null;
+    const swap = summarizeParsedEventSwap(item, item.parsed.feePayer || "");
+    return {
+      signature,
+      status: item.parsed.transactionStatus || "OK",
+      feeLamports: Number(item.parsed.fee) || 0,
+      decodedError: item.parsed.decodedError ?? null,
+      blockTime: Number(item.parsed.blockTime) || 0,
+      protocol: swap?.source || null,
+      tokenIn: swap?.tokenIn || null,
+      amountIn: swap?.amountIn || null,
+      tokenOut: swap?.tokenOut || null,
+      amountOut: swap?.amountOut || null,
+      description: swap?.description || null
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchDasTokenMetadataBatch(mints, env) {
+  const result = {};
+  if (!env?.HELIUS_API_KEY || !Array.isArray(mints) || !mints.length) return result;
+  const now = Date.now();
+  const missing = [];
+  for (const m of new Set(mints)) {
+    if (!solanaAddressSchema.safeParse(m).success) continue;
+    const cached = TOKEN_META_CACHE.get(m);
+    if (cached && now - cached.ts < TOKEN_META_TTL_MS) {
+      result[m] = cached.meta;
+    } else {
+      missing.push(m);
+    }
+  }
+  if (!missing.length) return result;
+  try {
+    const { data } = await callHeliusRpc(env, "getAssetBatch", { ids: missing.slice(0, 20) });
+    const items = Array.isArray(data?.result) ? data.result : [];
+    for (const item of items) {
+      const id = typeof item?.id === "string" ? item.id : "";
+      if (!id) continue;
+      const md = item?.content?.metadata || {};
+      const links = item?.content?.links || {};
+      const files = Array.isArray(item?.content?.files) ? item.content.files : [];
+      const logo = typeof links.image === "string" ? links.image : (typeof files[0]?.cdn_uri === "string" ? files[0].cdn_uri : (typeof files[0]?.uri === "string" ? files[0].uri : null));
+      const meta = {
+        symbol: typeof md.symbol === "string" && md.symbol ? md.symbol : (typeof item?.token_info?.symbol === "string" ? item.token_info.symbol : null),
+        name: typeof md.name === "string" && md.name ? md.name : null,
+        logo
+      };
+      if (TOKEN_META_CACHE.size > 500) TOKEN_META_CACHE.clear();
+      TOKEN_META_CACHE.set(id, { ts: now, meta });
+      result[id] = meta;
+    }
+  } catch {
+    // Best-effort metadata enrichment
+  }
+  return result;
 }
 
 async function handleSolanaWallet(request, env) {
@@ -703,14 +1212,16 @@ async function handleSolanaWallet(request, env) {
 
   const url = new URL(request.url);
   const address = (url.searchParams.get("address") || "").trim();
+  const includeLabels = url.searchParams.get("includeLabels") === "1" || url.searchParams.get("includeLabels") === "true";
   if (!solanaAddressSchema.safeParse(address).success) {
     return Response.json({ error: "Invalid Solana address (expected base58 public key)." }, { status: 400 });
   }
 
   try {
-    const [balances, swapRes] = await Promise.all([
+    const [balances, swapRes, labelsRes] = await Promise.all([
       fetchWalletBalances(address, env),
-      fetchRecentSwaps(address, env)
+      fetchRecentSwaps(address, env),
+      includeLabels ? fetchWalletLabelsAndFunding(address, env) : Promise.resolve(null)
     ]);
     return Response.json({
       address,
@@ -720,9 +1231,11 @@ async function handleSolanaWallet(request, env) {
       tokens: balances.tokens,
       recentSwaps: swapRes.swaps,
       source: balances.source,
-      swapsUnavailable: swapRes.unavailable
+      swapsSource: swapRes.swapsSource || "parsed-events-v1",
+      swapsUnavailable: swapRes.unavailable,
+      ...(labelsRes ? { identity: labelsRes.identity, fundedBy: labelsRes.fundedBy } : {})
     }, {
-      headers: { "Cache-Control": "public, max-age=15" }
+      headers: { "Cache-Control": includeLabels ? "public, max-age=3600" : "public, max-age=30" }
     });
   } catch {
     return Response.json({ error: "Failed to read Solana wallet via Helius" }, { status: 502 });
@@ -737,8 +1250,91 @@ const solanaSwapSchema = z.object({
   userPublicKey: solanaAddressSchema.optional(),
   provider: z.enum(["auto", "jupiter", "dflow"]).optional().default("auto"),
   priorityLevel: z.enum(["low", "medium", "high", "veryHigh"]).optional().default("medium"),
+  senderTier: z.enum(["swqos", "max"]).optional().default("swqos"),
   action: z.enum(["quote", "build"]).optional().default("build")
 }).strict();
+
+async function fetchJupiterTokenShield(mints) {
+  try {
+    const uniq = [...new Set(mints.filter(Boolean))];
+    if (!uniq.length) return { warnings: {}, hasCriticalWarning: false, unavailable: false };
+    const url = JUPITER_SHIELD_API + "?mints=" + encodeURIComponent(uniq.join(","));
+    const res = await fetch(url, {
+      headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+      signal: AbortSignal.timeout(3_500)
+    });
+    if (!res.ok) return { warnings: {}, hasCriticalWarning: false, unavailable: true };
+    const data = await res.json();
+    const warnings = data?.warnings && typeof data.warnings === "object" ? data.warnings : {};
+    let hasCriticalWarning = false;
+    for (const list of Object.values(warnings)) {
+      if (Array.isArray(list) && list.some(w => w?.severity === "critical")) {
+        hasCriticalWarning = true;
+        break;
+      }
+    }
+    return { warnings, hasCriticalWarning, unavailable: false };
+  } catch {
+    return { warnings: {}, hasCriticalWarning: false, unavailable: true };
+  }
+}
+
+async function finalizeSwapTransaction(result, env, { senderTier = "swqos" } = {}) {
+  if (!result?.swapTransaction) return result;
+  const tipAccount = pickHeliusSenderTipAccount();
+  const tipLamports = senderTier === "max" ? SENDER_MAX_MIN_TIP_LAMPORTS : SENDER_SWQOS_MIN_TIP_LAMPORTS;
+  let txBase64 = result.swapTransaction;
+  let tipInjected = false;
+  try {
+    txBase64 = appendSenderTipInstruction(txBase64, tipAccount, tipLamports);
+    tipInjected = true;
+  } catch {
+    // Non-standard or synthetic test transaction payload: preserve original bytes
+  }
+
+  let originalCu = tipInjected ? readComputeUnitLimit(txBase64) : null;
+  let computeUnits = {
+    simulated: null,
+    limit: originalCu,
+    source: "default"
+  };
+
+  if (tipInjected && env?.HELIUS_API_KEY) {
+    try {
+      const { data } = await callHeliusRpc(env, "simulateTransaction", [
+        txBase64,
+        { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }
+      ]);
+      const val = data?.result?.value;
+      const consumed = Number(val?.unitsConsumed);
+      if (!val?.err && Number.isFinite(consumed) && consumed >= 20_000) {
+        const tightCu = Math.min(1_400_000, Math.max(50_000, Math.ceil(consumed * 1.15)));
+        txBase64 = patchComputeUnitLimit(txBase64, tightCu);
+        computeUnits = { simulated: consumed, limit: tightCu, source: "simulation" };
+        if (result.priorityFee?.recommendedMicroLamports) {
+          result.priorityFee = {
+            ...result.priorityFee,
+            maxLamports: Math.min(5_000_000, Math.max(10_000, Math.round((result.priorityFee.recommendedMicroLamports * tightCu) / 1_000_000)))
+          };
+        }
+      }
+    } catch {
+      // Simulation unavailable: keep provider CU limit
+    }
+  }
+
+  return {
+    ...result,
+    swapTransaction: txBase64,
+    senderTip: {
+      account: tipAccount,
+      lamports: tipLamports,
+      tier: senderTier,
+      injected: tipInjected
+    },
+    computeUnits
+  };
+}
 
 async function quoteAndBuildJupiter({ inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee }) {
   const qUrl = new URL(JUPITER_QUOTE_API);
@@ -800,8 +1396,9 @@ async function quoteAndBuildJupiter({ inputMint, outputMint, amount, slippageBps
   };
 }
 
-async function quoteAndBuildDFlow({ inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee }) {
-  const url = new URL(DFLOW_ORDER_API);
+async function quoteAndBuildDFlow({ inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee, env }) {
+  const hasProdKey = Boolean(env?.DFLOW_API_KEY);
+  const url = new URL(hasProdKey ? DFLOW_PROD_ORDER_API : DFLOW_DEV_ORDER_API);
   url.searchParams.set("inputMint", inputMint);
   url.searchParams.set("outputMint", outputMint);
   url.searchParams.set("amount", amount);
@@ -809,8 +1406,10 @@ async function quoteAndBuildDFlow({ inputMint, outputMint, amount, slippageBps, 
   if (action !== "quote" && userPublicKey) {
     url.searchParams.set("userPublicKey", userPublicKey);
   }
+  const headers = { "Accept": "application/json", "User-Agent": "alphamirror/1.0" };
+  if (hasProdKey) headers["x-api-key"] = env.DFLOW_API_KEY;
   const res = await fetch(url.toString(), {
-    headers: { "Accept": "application/json", "User-Agent": "alphamirror/1.0" },
+    headers,
     signal: AbortSignal.timeout(10_000)
   });
   if (!res.ok) throw new Error("DFlow order failed (" + res.status + ")");
@@ -825,7 +1424,7 @@ async function quoteAndBuildDFlow({ inputMint, outputMint, amount, slippageBps, 
     slippageBps
   };
   if (action === "quote") {
-    return { provider: "dflow", quote: normalizedQuote, priorityFee };
+    return { provider: "dflow", ...(hasProdKey ? {} : { devEndpoint: true }), quote: normalizedQuote, priorityFee };
   }
   const swapTransaction = data.transaction || data.swapTransaction;
   if (typeof swapTransaction !== "string" || !swapTransaction) {
@@ -833,6 +1432,7 @@ async function quoteAndBuildDFlow({ inputMint, outputMint, amount, slippageBps, 
   }
   return {
     provider: "dflow",
+    ...(hasProdKey ? {} : { devEndpoint: true }),
     quote: normalizedQuote,
     priorityFee,
     swapTransaction,
@@ -849,7 +1449,7 @@ async function handleSolanaSwap(request, env) {
   if (!parsed.success) {
     return Response.json({ error: "Invalid Solana swap request." }, { status: 400 });
   }
-  const { inputMint, outputMint, amount, slippageBps, userPublicKey, provider, priorityLevel, action } = parsed.data;
+  const { inputMint, outputMint, amount, slippageBps, userPublicKey, provider, priorityLevel, senderTier, action } = parsed.data;
   if (inputMint === outputMint) {
     return Response.json({ error: "inputMint and outputMint must differ." }, { status: 400 });
   }
@@ -857,26 +1457,47 @@ async function handleSolanaSwap(request, env) {
     return Response.json({ error: "userPublicKey is required to build an unsigned swap transaction." }, { status: 400 });
   }
 
-  const priorityFee = await estimateHeliusPriorityFee(env, {
-    accountKeys: [JUPITER_V6_PROGRAM, inputMint, outputMint],
-    priorityLevel
-  });
+  const [priorityFee, shield] = await Promise.all([
+    estimateHeliusPriorityFee(env, {
+      accountKeys: [JUPITER_V6_PROGRAM, inputMint, outputMint],
+      priorityLevel
+    }),
+    fetchJupiterTokenShield([inputMint, outputMint])
+  ]);
 
-  const args = { inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee };
+  const args = { inputMint, outputMint, amount, slippageBps, userPublicKey, action, priorityFee, env };
   try {
+    let result;
     if (provider === "dflow") {
-      return Response.json(await quoteAndBuildDFlow(args), { headers: { "Cache-Control": "no-store" } });
+      result = await quoteAndBuildDFlow(args);
+    } else if (provider === "jupiter") {
+      result = await quoteAndBuildJupiter(args);
+    } else {
+      // provider === "auto": try Jupiter first; only fall back to DFlow when a production DFLOW_API_KEY is configured
+      try {
+        result = await quoteAndBuildJupiter(args);
+      } catch (jupErr) {
+        if (!env?.DFLOW_API_KEY) throw jupErr;
+        const fallbackResult = await quoteAndBuildDFlow(args);
+        result = { ...fallbackResult, fallbackFrom: "jupiter" };
+      }
     }
-    if (provider === "jupiter") {
-      return Response.json(await quoteAndBuildJupiter(args), { headers: { "Cache-Control": "no-store" } });
+    if (action === "build") {
+      result = await finalizeSwapTransaction(result, env, { senderTier });
     }
-    // provider === "auto": try Jupiter first, fall back to DFlow
-    try {
-      return Response.json(await quoteAndBuildJupiter(args), { headers: { "Cache-Control": "no-store" } });
-    } catch {
-      const fallbackResult = await quoteAndBuildDFlow(args);
-      return Response.json({ ...fallbackResult, fallbackFrom: "jupiter" }, { headers: { "Cache-Control": "no-store" } });
-    }
+    const impactRaw = Number(result?.quote?.priceImpactPct);
+    const impactPct = Number.isFinite(impactRaw) ? Math.abs(impactRaw) : 0;
+    const priceImpactLevel = impactPct > 10 ? "high" : (impactPct > 5 ? "warn" : "ok");
+    return Response.json({
+      ...result,
+      tokenSafety: {
+        warnings: shield.warnings,
+        hasCriticalWarning: shield.hasCriticalWarning,
+        shieldUnavailable: shield.unavailable,
+        priceImpactPct: impactPct,
+        priceImpactLevel
+      }
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : "Failed to prepare Solana swap" },
@@ -889,7 +1510,7 @@ const solanaSendSchema = z.object({
   signedTransaction: z.string().min(32).max(48_000),
   useSender: z.boolean().optional().default(true),
   swqosOnly: z.boolean().optional().default(true),
-  mevProtect: z.boolean().optional().default(false)
+  mevProtect: z.boolean().optional().default(true)
 }).strict();
 
 const solanaSigSchema = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,96}$/);
@@ -1217,6 +1838,19 @@ var cloudflare_lowest_cost_keeper_default = {
       } catch {
         return new Response("Mirror update failed", { status: 500 });
       }
+      if (solana && typeof tx === "string" && tx) {
+        const fill = await parseSolanaFill(tx, env);
+        if (fill && fill.tokenIn && fill.tokenOut) {
+          try {
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO solana_moves (wallet, signature, type, token_in, token_out, amount_in, amount_out, timestamp) VALUES (?, ?, 'MIRROR_FILL', ?, ?, ?, ?, ?)`
+            ).bind(session.sub, tx, fill.tokenIn, fill.tokenOut, fill.amountIn || "0", fill.amountOut || "0", fill.blockTime || Math.floor(Date.now() / 1000)).run();
+          } catch {
+            // Non-fatal: fill still returned in response
+          }
+        }
+        return new Response("ok", { headers: fill ? { "X-Solana-Fill-Status": String(fill.status || "OK") } : {} });
+      }
       return new Response("ok");
     }
     if (url.pathname === "/health" || url.pathname.endsWith("/health")) {
@@ -1483,11 +2117,18 @@ async function getUnifiedPendingMirrors(userId, env) {
       ON m.signature = p.move_signature AND m.wallet = p.alpha_wallet
       WHERE p.user_id=? AND p.status='pending' ORDER BY p.created_at DESC LIMIT 5`).bind(userId).all()
   ]);
-  const solRows = (solRes.results || []).map(({ mirror_caps, ...row }) => {
+  const rawSolRows = (solRes.results || []).map(({ mirror_caps, ...row }) => {
     const caps = parseCaps(mirror_caps);
     const slippageBps = Number.isInteger(caps?.slippageBps) ? caps.slippageBps : DEFAULT_SOLANA_CAPS.slippageBps;
     return { ...row, slippage_bps: slippageBps };
   });
+  const mintsToEnrich = rawSolRows.flatMap(r => [r.token_in, r.token_out]).filter(Boolean);
+  const metaMap = mintsToEnrich.length ? await fetchDasTokenMetadataBatch(mintsToEnrich, env) : {};
+  const solRows = rawSolRows.map(r => ({
+    ...r,
+    ...(r.token_in && metaMap[r.token_in] ? { token_in_meta: metaMap[r.token_in] } : {}),
+    ...(r.token_out && metaMap[r.token_out] ? { token_out_meta: metaMap[r.token_out] } : {})
+  }));
   return Response.json({ pending: [...bscRes.results || [], ...solRows] }, { headers: { "Cache-Control": "private, no-store" } });
 }
 __name(getUnifiedPendingMirrors, "getUnifiedPendingMirrors");
@@ -1537,6 +2178,11 @@ export {
   runBscDetection,
   solanaAddressSchema,
   solanaCapsSchema,
+  HELIUS_SENDER_TIP_ACCOUNTS,
+  appendSenderTipInstruction,
+  patchComputeUnitLimit,
+  readComputeUnitLimit,
+  summarizeParsedEventSwap,
   syncHeliusWebhook,
   cloudflare_lowest_cost_keeper_default as default
 };

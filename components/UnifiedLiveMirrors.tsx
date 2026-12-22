@@ -7,6 +7,7 @@ import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import {
   fetchSolanaWalletOverview,
   type SolanaPriorityLevel,
+  type SolanaSenderTier,
   type SolanaSwapProvider,
   type SolanaWalletOverview,
 } from '@/lib/lowest-cost/jupiter-client';
@@ -63,6 +64,9 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
   const [deletingSolanaId, setDeletingSolanaId] = useState<SolanaMirror['id'] | null>(null);
   const [solanaProvider, setSolanaProvider] = useState<SolanaSwapProvider>('auto');
   const [solanaPriority, setSolanaPriority] = useState<SolanaPriorityLevel>('medium');
+  const [solanaSenderTier, setSolanaSenderTier] = useState<SolanaSenderTier>('swqos');
+  const [solanaMevProtect, setSolanaMevProtect] = useState<boolean>(true);
+  const [labelsLoading, setLabelsLoading] = useState(false);
   const [inspectedAddress, setInspectedAddress] = useState<string | null>(null);
   const [walletOverview, setWalletOverview] = useState<SolanaWalletOverview | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
@@ -85,6 +89,19 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
       setWalletErr(err instanceof Error ? err.message : 'Failed to read Solana wallet via Helius');
     } finally {
       setWalletLoading(false);
+    }
+  };
+
+  const handleLoadWalletLabels = async () => {
+    if (!inspectedAddress) return;
+    setLabelsLoading(true);
+    try {
+      const data = await fetchSolanaWalletOverview(inspectedAddress, { includeLabels: true });
+      setWalletOverview(data);
+    } catch {
+      // Keep existing overview if labels lookup fails
+    } finally {
+      setLabelsLoading(false);
     }
   };
 
@@ -259,6 +276,9 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
           provider: solanaProvider,
           priorityLevel: solanaPriority,
           useSender: true,
+          senderTier: solanaSenderTier,
+          mevProtect: solanaMevProtect,
+          confirmWarning: (msg) => window.confirm(msg),
         });
         alert(`Solana mirror sent via ${res.provider.toUpperCase()} (${res.route}): ${res.signature}`);
       }
@@ -455,7 +475,41 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
                   )}
 
                   <div>
-                    <p className="text-muted mb-1">Recent Parsed Swaps (Helius Enhanced Tx):</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <p className="text-muted">Recent Parsed Swaps (Helius Parsed Events v1):</p>
+                      {!walletOverview.identity && !walletOverview.fundedBy && (
+                        <button
+                          type="button"
+                          onClick={handleLoadWalletLabels}
+                          disabled={labelsLoading}
+                          className="rounded border border-border px-2 py-0.5 text-[11px] hover:border-accent disabled:opacity-60"
+                        >
+                          {labelsLoading ? 'Loading…' : 'Check Entity & Funding'}
+                        </button>
+                      )}
+                    </div>
+                    {(walletOverview.identity || walletOverview.fundedBy) && (
+                      <div className="mb-2 flex flex-wrap gap-2 rounded bg-surface-2 px-2 py-1 text-[11px]">
+                        {walletOverview.identity && (
+                          <span>
+                            Entity:{' '}
+                            <strong className="text-foreground">
+                              {walletOverview.identity.name || walletOverview.identity.type}
+                            </strong>
+                            {walletOverview.identity.category ? ` (${walletOverview.identity.category})` : ''}
+                          </span>
+                        )}
+                        {walletOverview.fundedBy && (
+                          <span className="text-muted">
+                            Funded by:{' '}
+                            <span className="font-mono text-foreground">
+                              {walletOverview.fundedBy.funderName || `${walletOverview.fundedBy.funder.slice(0, 6)}…${walletOverview.fundedBy.funder.slice(-4)}`}
+                            </span>
+                            {walletOverview.fundedBy.amount != null ? ` (${walletOverview.fundedBy.amount.toFixed(3)} ${walletOverview.fundedBy.symbol})` : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {walletOverview.recentSwaps.length > 0 ? (
                       <div className="space-y-1">
                         {walletOverview.recentSwaps.slice(0, 5).map((s) => (
@@ -504,7 +558,7 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
                   onChange={(e) => setSolanaProvider(e.target.value as SolanaSwapProvider)}
                   className="rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-foreground"
                 >
-                  <option value="auto">Auto (Jupiter → DFlow)</option>
+                  <option value="auto">Auto (Jupiter)</option>
                   <option value="jupiter">Jupiter</option>
                   <option value="dflow">DFlow</option>
                 </select>
@@ -519,6 +573,26 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
                   <option value="medium">Helius Medium</option>
                   <option value="high">Helius High</option>
                 </select>
+              </label>
+              <label className="text-muted">
+                Sender:{' '}
+                <select
+                  value={solanaSenderTier}
+                  onChange={(e) => setSolanaSenderTier(e.target.value as SolanaSenderTier)}
+                  className="rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-foreground"
+                >
+                  <option value="swqos">SWQOS (0.000005 SOL)</option>
+                  <option value="max">Sender Max (0.001 SOL)</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1 text-muted">
+                <input
+                  type="checkbox"
+                  checked={solanaMevProtect}
+                  onChange={(e) => setSolanaMevProtect(e.target.checked)}
+                  className="accent-accent"
+                />
+                MEV protect
               </label>
               <button onClick={fetchPendings} className="underline">Refresh</button>
             </div>
@@ -535,8 +609,15 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
                   <span className="font-medium">{ch}</span>{' '}
                   <span className="text-muted">from</span> {alpha.slice(0, 10)}…
                   {tokenIn && tokenOut && (
-                    <span className="ml-2 text-xs text-muted">
-                      {formatMint(tokenIn)} → {formatMint(tokenOut)}
+                    <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted">
+                      {p.token_in_meta?.logo && (
+                        <img src={p.token_in_meta.logo} alt="" className="h-3.5 w-3.5 rounded-full inline-block" />
+                      )}
+                      {p.token_in_meta?.symbol || formatMint(tokenIn)} →{' '}
+                      {p.token_out_meta?.logo && (
+                        <img src={p.token_out_meta.logo} alt="" className="h-3.5 w-3.5 rounded-full inline-block" />
+                      )}
+                      {p.token_out_meta?.symbol || formatMint(tokenOut)}
                     </span>
                   )}
                   <span className="ml-2 text-muted">amt {amt}</span>

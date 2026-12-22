@@ -3,7 +3,11 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker, {
+  HELIUS_SENDER_TIP_ACCOUNTS,
+  appendSenderTipInstruction,
   buildHeliusWebhookPayload,
+  patchComputeUnitLimit,
+  readComputeUnitLimit,
   parseCaps,
   parseSolana,
   solanaAddressSchema,
@@ -298,8 +302,32 @@ const site = "https://alphamirror.trade";
         ],
       });
     }
-    if (url.includes("/v0/addresses/")) {
-      return Response.json([heliusNativeToToken]);
+    if (url.includes("/v1/parsed-events/transaction-history")) {
+      return Response.json({
+        data: [{
+          signature: heliusNativeToToken.signature,
+          parserStatus: "OK",
+          parsed: {
+            blockTime: 1790000000,
+            fee: 5000,
+            feePayer: ALPHA_1,
+            transactionStatus: "OK",
+            decodedError: null,
+            summary: {
+              type: "swap",
+              description: "Swapped SOL for USDC via Jupiter",
+              parsedData: {
+                type: "swap",
+                protocol: "jupiter",
+                in_amount: "250000000",
+                actual_out_amount: "15000000",
+                input_mint: WSOL,
+                output_mint: USDC,
+              },
+            },
+          },
+        }],
+      });
     }
     return new Response("unexpected", { status: 404 });
   };
@@ -316,7 +344,7 @@ const site = "https://alphamirror.trade";
 
   globalThis.fetch = async (url, opts) => {
     if (url.includes("/v1/wallet/")) return new Response("err", { status: 500 });
-    if (url.includes("/v0/addresses/")) throw new Error("timeout");
+    if (url.includes("/v1/parsed-events/transaction-history")) throw new Error("timeout");
     const body = JSON.parse(opts.body);
     assert.equal(body.method, "getAssetsByOwner");
     return Response.json({
@@ -343,6 +371,9 @@ const site = "https://alphamirror.trade";
   assert.equal((await req("/solana-swap", "POST", { inputMint: WSOL, outputMint: USDC, amount: "1000", action: "build" }, { Origin: site })).status, 400);
 
   globalThis.fetch = async (url, opts) => {
+    if (url.startsWith("https://lite-api.jup.ag/ultra/v1/shield")) {
+      return Response.json({ warnings: { [WSOL]: [], [USDC]: [{ type: "HAS_FREEZE_AUTHORITY", message: "Freeze", severity: "warning" }] } });
+    }
     if (url.includes("helius-rpc.com")) {
       return Response.json({ jsonrpc: "2.0", id: "am-1", result: { priorityFeeLevels: { low: 5000, medium: 20000, high: 100000, veryHigh: 300000 } } });
     }
@@ -377,19 +408,30 @@ const site = "https://alphamirror.trade";
   assert.equal(dflowData.provider, "dflow");
   assert.equal(dflowData.swapTransaction, "AQDFlowUnsignedTxBase64==");
 
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, opts) => {
+    if (url.startsWith("https://lite-api.jup.ag/ultra/v1/shield")) return Response.json({ warnings: {} });
     if (url.includes("helius-rpc.com")) return Response.json({ jsonrpc: "2.0", result: { priorityFeeLevels: { medium: 20000 } } });
     if (url.includes("lite-api.jup.ag")) return new Response("down", { status: 503 });
-    if (url.includes("dev-quote-api.dflow.net")) {
+    if (url.startsWith("https://quote-api.dflow.net/order")) {
+      assert.equal(opts.headers["x-api-key"], "test-dflow-prod-key");
       return Response.json({ inputMint: WSOL, outputMint: USDC, inAmount: "10000000", outAmount: "1505000", transaction: "AQDFlowFallbackTx==" });
     }
     return new Response("unexpected", { status: 404 });
   };
-  const autoSwap = await req("/solana-swap", "POST", {
+  // Without DFLOW_API_KEY, auto mode does NOT silently fall back to rate-limited dev endpoint
+  const autoNoKey = await req("/solana-swap", "POST", {
     inputMint: WSOL, outputMint: USDC, amount: "10000000", userPublicKey: SOL_USER, provider: "auto", action: "build",
   }, { Origin: site });
-  assert.equal(autoSwap.status, 200);
-  const autoData = await autoSwap.json();
+  assert.equal(autoNoKey.status, 502);
+
+  // With DFLOW_API_KEY, auto mode falls back to production DFlow Trade API
+  const autoWithKey = await worker.fetch(new Request(site + "/solana-swap", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: site },
+    body: JSON.stringify({ inputMint: WSOL, outputMint: USDC, amount: "10000000", userPublicKey: SOL_USER, provider: "auto", action: "build" }),
+  }), { ...env, DFLOW_API_KEY: "test-dflow-prod-key" });
+  assert.equal(autoWithKey.status, 200);
+  const autoData = await autoWithKey.json();
   assert.equal(autoData.provider, "dflow");
   assert.equal(autoData.fallbackFrom, "jupiter");
 }
@@ -436,6 +478,55 @@ const site = "https://alphamirror.trade";
   const stData = await stRes.json();
   assert.equal(stData.confirmationStatus, "confirmed");
   assert.equal(stData.slot, 333000123);
+}
+
+// 10. 429 Retry-After backoff on /solana-rpc
+{
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return new Response("rate limited", { status: 429, headers: { "Retry-After": "0.15" } });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: 444000000 });
+  };
+  const r429 = await worker.fetch(new Request(site + "/solana-rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: site },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
+  }), env);
+  assert.equal(r429.status, 200);
+  assert.equal((await r429.json()).result, 444000000);
+  assert.equal(calls, 2);
+}
+
+// 11. Opt-in Wallet Labels & Funding (?includeLabels=1)
+{
+  globalThis.fetch = async (url) => {
+    if (url.includes("/balances")) return Response.json({ balances: [] });
+    if (url.includes("/parsed-events/transaction-history")) return Response.json({ data: [] });
+    if (url.includes("/identity")) return Response.json({ name: "Test Fund", category: "fund", type: "entity", tags: ["whale"] });
+    if (url.includes("/funded-by")) return Response.json({ funder: ALPHA_2, funderName: "Coinbase", funderType: "exchange", amount: 5.5, symbol: "SOL", date: "2026-01-01T00:00:00Z" });
+    return new Response("unexpected", { status: 404 });
+  };
+  const lblRes = await req(`/solana-wallet?address=${ALPHA_1}&includeLabels=1`, "GET", undefined, { Origin: site });
+  assert.equal(lblRes.status, 200);
+  const lbl = await lblRes.json();
+  assert.equal(lbl.identity.name, "Test Fund");
+  assert.equal(lbl.fundedBy.funderName, "Coinbase");
+}
+
+// 12. Sender tip injection & CU limit patching on a minimal Solana legacy tx
+assert.equal(HELIUS_SENDER_TIP_ACCOUNTS.length, 10);
+{
+  // Minimal valid legacy tx: 1 sig (64 zero bytes) + header (1,0,0) + 1 account key (32 bytes) + blockhash (32 bytes) + 0 ix
+  const raw = new Uint8Array(1 + 64 + 3 + 1 + 32 + 32 + 1);
+  raw[0] = 1; // 1 signature
+  raw[65] = 1; // numRequiredSignatures
+  raw[68] = 1; // 1 static account key
+  raw[69] = 7; // non-zero fee payer pubkey byte
+  const minTx = Buffer.from(raw).toString("base64");
+  const tipped = appendSenderTipInstruction(minTx, HELIUS_SENDER_TIP_ACCOUNTS[0], 5000);
+  const patched = patchComputeUnitLimit(tipped, 150000);
+  assert.equal(readComputeUnitLimit(patched), 150000);
 }
 
 db.close();

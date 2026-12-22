@@ -34,6 +34,8 @@ export interface PendingMirror {
   router?: string;
   decimals_in?: number;
   status?: string;
+  token_in_meta?: { symbol: string | null; name: string | null; logo: string | null };
+  token_out_meta?: { symbol: string | null; name: string | null; logo: string | null };
 }
 
 export interface SolanaWallet {

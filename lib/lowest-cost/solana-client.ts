@@ -8,6 +8,7 @@ import {
   broadcastSolanaTransaction,
   requestSolanaSwap,
   type SolanaPriorityLevel,
+  type SolanaSenderTier,
   type SolanaSwapProvider,
 } from './jupiter-client';
 import type { PendingMirror, SolanaMirrorCaps, SolanaWallet } from './types';
@@ -16,6 +17,9 @@ export interface SolanaMirrorExecOptions {
   provider?: SolanaSwapProvider;
   priorityLevel?: SolanaPriorityLevel;
   useSender?: boolean;
+  senderTier?: SolanaSenderTier;
+  mevProtect?: boolean;
+  confirmWarning?: (message: string) => boolean | Promise<boolean>;
 }
 
 export interface SolanaMirrorExecResult {
@@ -68,7 +72,9 @@ export async function executeSolanaMirror(
     throw new Error('Connect a Solana wallet to sign this mirror');
   }
 
-  // 1. Quote + build unsigned versioned tx with Helius priority fee (Jupiter or DFlow)
+  const senderTier: SolanaSenderTier = options?.senderTier ?? 'swqos';
+
+  // 1. Quote + build unsigned versioned tx with Helius priority fee, Sender tip, CU sizing, and Token Shield
   const built = await requestSolanaSwap({
     inputMint: tokenIn,
     outputMint: tokenOut,
@@ -77,10 +83,37 @@ export async function executeSolanaMirror(
     userPublicKey: pubkeyStr,
     provider: options?.provider ?? 'auto',
     priorityLevel: options?.priorityLevel ?? 'medium',
+    senderTier,
     action: 'build',
   });
   if (!built.swapTransaction) {
     throw new Error('No unsigned Solana swap transaction returned');
+  }
+
+  // Token safety & price impact guardrails (>5% warn, >10% or critical shield warning requires fresh confirmation)
+  const safety = built.tokenSafety;
+  if (safety && (safety.hasCriticalWarning || safety.priceImpactLevel === 'high' || safety.priceImpactLevel === 'warn')) {
+    const reasons: string[] = [];
+    if (safety.priceImpactLevel === 'high') {
+      reasons.push(`HIGH price impact (${safety.priceImpactPct.toFixed(2)}% > 10%)`);
+    } else if (safety.priceImpactLevel === 'warn') {
+      reasons.push(`Elevated price impact (${safety.priceImpactPct.toFixed(2)}% > 5%)`);
+    }
+    if (safety.hasCriticalWarning) {
+      const critMsgs = Object.values(safety.warnings || {})
+        .flat()
+        .filter((w) => w.severity === 'critical')
+        .map((w) => w.message || w.type);
+      reasons.push(`Token Shield CRITICAL warning: ${critMsgs.join('; ')}`);
+    }
+    if (options?.confirmWarning) {
+      const ok = await options.confirmWarning(
+        `Safety check before signing:\n\n${reasons.join('\n')}\n\nProceed to sign this swap in your wallet?`,
+      );
+      if (!ok) throw new Error('Swap cancelled by user after safety warning');
+    } else if (safety.priceImpactLevel === 'high' || safety.hasCriticalWarning) {
+      throw new Error(`Blocked unsafe swap: ${reasons.join('; ')}`);
+    }
   }
 
   // 2. Client-side non-custodial signing via Phantom / Solflare / Backpack
@@ -95,7 +128,8 @@ export async function executeSolanaMirror(
   try {
     const broadcast = await broadcastSolanaTransaction(bytesToBase64(signedBytes), {
       useSender: options?.useSender ?? true,
-      swqosOnly: true,
+      swqosOnly: senderTier === 'swqos',
+      mevProtect: options?.mevProtect ?? true,
     });
     signature = broadcast.signature;
     route = broadcast.route;

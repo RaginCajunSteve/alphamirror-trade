@@ -7,6 +7,29 @@ const JUPITER_SWAP_API = 'https://lite-api.jup.ag/swap/v1/swap';
 
 export type SolanaSwapProvider = 'auto' | 'jupiter' | 'dflow';
 export type SolanaPriorityLevel = 'low' | 'medium' | 'high' | 'veryHigh';
+export type SolanaSenderTier = 'swqos' | 'max';
+
+export interface SolanaTokenShieldWarning {
+  type: string;
+  message: string;
+  severity: 'info' | 'warning' | 'critical' | string;
+}
+
+export interface SolanaWalletIdentity {
+  name: string | null;
+  category: string | null;
+  type: string;
+  tags: string[];
+}
+
+export interface SolanaWalletFundedBy {
+  funder: string;
+  funderName: string | null;
+  funderType: string | null;
+  amount: number | null;
+  symbol: string;
+  date: string | null;
+}
 
 export interface JupiterQuoteParams {
   inputMint: string;
@@ -45,7 +68,10 @@ export interface SolanaWalletOverview {
   tokens: SolanaWalletToken[];
   recentSwaps: SolanaParsedSwap[];
   source: 'wallet-api' | 'das';
+  swapsSource?: string;
   swapsUnavailable?: boolean;
+  identity?: SolanaWalletIdentity | null;
+  fundedBy?: SolanaWalletFundedBy | null;
 }
 
 export interface SolanaPriorityFeeResponse {
@@ -65,6 +91,7 @@ export interface SolanaSwapBuildParams {
   userPublicKey?: string;
   provider?: SolanaSwapProvider;
   priorityLevel?: SolanaPriorityLevel;
+  senderTier?: SolanaSenderTier;
   action?: 'quote' | 'build';
 }
 
@@ -83,6 +110,25 @@ export interface SolanaSwapResponse {
   priorityFee: SolanaPriorityFeeResponse;
   swapTransaction?: string;
   lastValidBlockHeight?: number;
+  devEndpoint?: boolean;
+  senderTip?: {
+    account: string;
+    lamports: number;
+    tier: SolanaSenderTier;
+    injected: boolean;
+  };
+  computeUnits?: {
+    simulated: number | null;
+    limit: number | null;
+    source: 'simulation' | 'default';
+  };
+  tokenSafety?: {
+    warnings: Record<string, SolanaTokenShieldWarning[]>;
+    hasCriticalWarning: boolean;
+    shieldUnavailable: boolean;
+    priceImpactPct: number;
+    priceImpactLevel: 'ok' | 'warn' | 'high';
+  };
 }
 
 export interface SolanaBroadcastResponse {
@@ -91,8 +137,12 @@ export interface SolanaBroadcastResponse {
   senderFallbackReason?: string;
 }
 
-export async function fetchSolanaWalletOverview(address: string): Promise<SolanaWalletOverview> {
-  const res = await fetch(`/solana-wallet?address=${encodeURIComponent(address)}`);
+export async function fetchSolanaWalletOverview(
+  address: string,
+  options?: { includeLabels?: boolean },
+): Promise<SolanaWalletOverview> {
+  const qs = options?.includeLabels ? '&includeLabels=1' : '';
+  const res = await fetch(`/solana-wallet?address=${encodeURIComponent(address)}${qs}`);
   const data = (await res.json().catch(() => null)) as (SolanaWalletOverview & { error?: string }) | null;
   if (!res.ok || !data) {
     throw new Error(data?.error || 'Failed to read Solana wallet via Helius');
@@ -123,6 +173,7 @@ export async function requestSolanaSwap(params: SolanaSwapBuildParams): Promise<
       userPublicKey: params.userPublicKey,
       provider: params.provider ?? 'auto',
       priorityLevel: params.priorityLevel ?? 'medium',
+      senderTier: params.senderTier ?? 'swqos',
       action: params.action ?? 'build',
     }),
   });
