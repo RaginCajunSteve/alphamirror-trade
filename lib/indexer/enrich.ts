@@ -1,11 +1,34 @@
 import type { Chain } from "@/lib/types";
 import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
-import { raceJsonRpc } from "./fast-rpc";
-import { detectRecentSwapActivity, type SwapActivity } from "./swaps";
+import {
+  batchJsonRpc,
+  getCachedBlockNumber,
+  padAddressTopic,
+  toHexBlock,
+  type RawRpcLog,
+} from "./fast-rpc";
+import type { SwapActivity } from "./swaps";
 import { getIndexerEnv } from "./rpc-client";
 
-const RPC_TIMEOUT_MS = 4_000;
-const ENRICH_MAX_MS = 6_500;
+const ENRICH_MAX_MS = 6_000;
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
+
+const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
+  ethereum: BigInt(500),
+  base: BigInt(500),
+  arbitrum: BigInt(1_500),
+  polygon: BigInt(500),
+  unichain: BigInt(500),
+  linea: BigInt(500),
+  blast: BigInt(500),
+  optimism: BigInt(500),
+  bsc: BigInt(500),
+  avalanche: BigInt(500),
+  scroll: BigInt(500),
+  xrpl: BigInt(0),
+  solana: BigInt(0),
+};
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -71,6 +94,17 @@ function emptyEnrichment(address: string, chains: Chain[], reason: string): Wall
   };
 }
 
+function dedupeLogs(logs: RawRpcLog[]): RawRpcLog[] {
+  const seen = new Set<string>();
+  return logs.filter((log) => {
+    if (!log.transactionHash) return false;
+    const key = `${log.transactionHash}:${log.logIndex ?? 0}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 async function computeEnrichment(
   address: string,
   chains: Chain[],
@@ -94,46 +128,72 @@ async function computeEnrichment(
   }
 
   const env = await getIndexerEnv();
+  const padded = padAddressTopic(address);
 
-  const [activity, swapActivity] = await Promise.all([
-    Promise.all(
-      chains.map(async (chain): Promise<OnChainActivity> => {
-        if (isNonEvm(address, chain)) {
-          return { chain, txCount: null };
-        }
-        try {
-          const hexCount = await raceJsonRpc<string>(
-            chain,
-            "eth_getTransactionCount",
-            [address, "latest"],
-            env,
-            RPC_TIMEOUT_MS,
-          );
-          return { chain, txCount: Number(BigInt(hexCount)) };
-        } catch (err) {
-          return {
-            chain,
-            txCount: null,
-            error: err instanceof Error ? err.message : "rpc error",
-          };
-        }
-      }),
-    ),
-    detectRecentSwapActivity(address, chains, env),
-  ]);
+  const perChain = await Promise.all(
+    chains.map(async (chain) => {
+      if (isNonEvm(address, chain)) {
+        return {
+          act: { chain, txCount: null } as OnChainActivity,
+          swap: { chain, recentTransfers: null, dexSwaps: null, blocksScanned: 0 } as SwapActivity,
+        };
+      }
+      try {
+        const latest = await getCachedBlockNumber(chain, env, 2_500);
+        const lookback = LOOKBACK_BLOCKS[chain] ?? BigInt(500);
+        const fromBlock = latest > lookback ? latest - lookback : BigInt(0);
+        const fromHex = toHexBlock(fromBlock);
+        const toHex = toHexBlock(latest);
 
+        // Single batched JSON-RPC HTTP request per (wallet, chain): 1 subrequest!
+        const [txRes, transferRes, swapRecipientRes, swapSenderRes] = await batchJsonRpc(
+          chain,
+          [
+            { method: "eth_getTransactionCount", params: [address, "latest"] },
+            { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [TRANSFER_TOPIC, padded] }] },
+            { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [UNISWAP_V3_SWAP_TOPIC, null, padded] }] },
+            { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [UNISWAP_V3_SWAP_TOPIC, padded] }] },
+          ],
+          env,
+          4_000,
+        );
+
+        const txCount = typeof txRes?.result === "string" ? Number(BigInt(txRes.result)) : null;
+        const transfers = Array.isArray(transferRes?.result) ? (transferRes.result as RawRpcLog[]) : null;
+        const swapsRec = Array.isArray(swapRecipientRes?.result) ? (swapRecipientRes.result as RawRpcLog[]) : [];
+        const swapsSend = Array.isArray(swapSenderRes?.result) ? (swapSenderRes.result as RawRpcLog[]) : [];
+        const swapsOk = Array.isArray(swapRecipientRes?.result) || Array.isArray(swapSenderRes?.result);
+        const dexSwaps = swapsOk ? dedupeLogs([...swapsRec, ...swapsSend]).length : null;
+        const swapErr = !transfers && !swapsOk
+          ? (transferRes?.error || swapRecipientRes?.error || "getLogs failed")
+          : undefined;
+
+        return {
+          act: { chain, txCount, error: txCount === null ? txRes?.error : undefined } as OnChainActivity,
+          swap: {
+            chain,
+            recentTransfers: transfers ? transfers.length : null,
+            dexSwaps,
+            blocksScanned: Number(latest - fromBlock),
+            error: swapErr,
+          } as SwapActivity,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "rpc error";
+        return {
+          act: { chain, txCount: null, error: msg } as OnChainActivity,
+          swap: { chain, recentTransfers: null, dexSwaps: null, blocksScanned: 0, error: msg } as SwapActivity,
+        };
+      }
+    }),
+  );
+
+  const activity = perChain.map((p) => p.act);
+  const swapActivity = perChain.map((p) => p.swap);
   const totalTxCount = activity.reduce((sum, a) => sum + (a.txCount ?? 0), 0);
-  const recentTransferCount = swapActivity.reduce(
-    (sum, s) => sum + (s.recentTransfers ?? 0),
-    0,
-  );
-  const dexSwapCount = swapActivity.reduce(
-    (sum, s) => sum + (s.dexSwaps ?? 0),
-    0,
-  );
-  const swapErrors = swapActivity
-    .filter((s) => s.error)
-    .map((s) => `${s.chain}: ${s.error}`);
+  const recentTransferCount = swapActivity.reduce((sum, s) => sum + (s.recentTransfers ?? 0), 0);
+  const dexSwapCount = swapActivity.reduce((sum, s) => sum + (s.dexSwaps ?? 0), 0);
+  const swapErrors = swapActivity.filter((s) => s.error).map((s) => `${s.chain}: ${s.error}`);
   const live =
     chains.includes("xrpl") ||
     chains.includes("solana") ||
