@@ -1,9 +1,9 @@
 /**
- * Minimal Jupiter v6 client (adapted)
+ * Minimal Jupiter Swap v1 client (adapted)
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const JUPITER_QUOTE_API = 'https://quote-api.jup.ag/v6/quote';
-const JUPITER_SWAP_API = 'https://quote-api.jup.ag/v6/swap';
+const JUPITER_QUOTE_API = 'https://lite-api.jup.ag/swap/v1/quote';
+const JUPITER_SWAP_API = 'https://lite-api.jup.ag/swap/v1/swap';
 
 export interface JupiterQuoteParams {
   inputMint: string;

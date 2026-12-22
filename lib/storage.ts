@@ -20,17 +20,24 @@ export async function addFeedback(entry: FeedbackEntry): Promise<void> {
   await writeDataJson("feedback.json", items);
 }
 
-export async function listMirrors(userAddress?: string): Promise<MirrorConfig[]> {
-  const mirrors = await readDataJson<MirrorConfig[]>("mirrors.json", []);
-  if (!userAddress) return mirrors;
-  return mirrors.filter(
-    (m) => m.userAddress.toLowerCase() === userAddress.toLowerCase(),
+// EVM addresses allow checksum casing. Solana's base58 alphabet is case-sensitive.
+function sameOwner(stored: string, user: string): boolean {
+  return stored === user || (
+    /^0x[0-9a-f]{40}$/i.test(user) &&
+    typeof stored === "string" && stored.toLowerCase() === user.toLowerCase()
   );
 }
 
-export async function upsertMirror(mirror: MirrorConfig): Promise<MirrorConfig> {
+export async function listMirrors(userAddress?: string): Promise<MirrorConfig[]> {
+  const mirrors = await readDataJson<MirrorConfig[]>("mirrors.json", []);
+  if (!userAddress) return mirrors;
+  return mirrors.filter((m) => sameOwner(m.userAddress, userAddress));
+}
+
+export async function upsertMirror(mirror: MirrorConfig): Promise<MirrorConfig | null> {
   const mirrors = await readDataJson<MirrorConfig[]>("mirrors.json", []);
   const idx = mirrors.findIndex((m) => m.id === mirror.id);
+  if (idx >= 0 && !sameOwner(mirrors[idx].userAddress, mirror.userAddress)) return null;
   if (idx >= 0) mirrors[idx] = mirror;
   else mirrors.push(mirror);
   await writeDataJson("mirrors.json", mirrors);
@@ -53,7 +60,6 @@ export async function deleteMirrors(
 ): Promise<{ removed: string[]; notFound: string[]; forbidden: string[] }> {
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   const mirrors = await readDataJson<MirrorConfig[]>("mirrors.json", []);
-  const user = userAddress.toLowerCase();
   const toRemove = new Set<string>();
   const notFound: string[] = [];
   const forbidden: string[] = [];
@@ -64,17 +70,18 @@ export async function deleteMirrors(
       notFound.push(id);
       continue;
     }
-    if (existing.userAddress.toLowerCase() !== user) {
+    if (!sameOwner(existing.userAddress, userAddress)) {
       forbidden.push(id);
       continue;
     }
     toRemove.add(id);
   }
 
+  if (forbidden.length) return { removed: [], notFound, forbidden };
   if (toRemove.size > 0) {
     await writeDataJson(
       "mirrors.json",
-      mirrors.filter((m) => !toRemove.has(m.id)),
+      mirrors.filter((m) => !toRemove.has(m.id) || !sameOwner(m.userAddress, userAddress)),
     );
   }
 
@@ -92,7 +99,6 @@ export async function updateMirrorsStatus(
 }> {
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   const mirrors = await readDataJson<MirrorConfig[]>("mirrors.json", []);
-  const user = userAddress.toLowerCase();
   const updated: MirrorConfig[] = [];
   const notFound: string[] = [];
   const forbidden: string[] = [];
@@ -103,7 +109,7 @@ export async function updateMirrorsStatus(
       notFound.push(id);
       continue;
     }
-    if (mirrors[idx].userAddress.toLowerCase() !== user) {
+    if (!sameOwner(mirrors[idx].userAddress, userAddress)) {
       forbidden.push(id);
       continue;
     }
@@ -111,6 +117,7 @@ export async function updateMirrorsStatus(
     updated.push(mirrors[idx]);
   }
 
+  if (forbidden.length) return { updated: [], notFound, forbidden };
   if (updated.length > 0) {
     await writeDataJson("mirrors.json", mirrors);
   }
@@ -160,9 +167,7 @@ export async function setSubscription(
 export async function listExecutions(userAddress?: string): Promise<MirrorExecution[]> {
   const rows = await readDataJson<MirrorExecution[]>("mirror-executions.json", []);
   if (!userAddress) return rows;
-  return rows.filter(
-    (e) => e.userAddress.toLowerCase() === userAddress.toLowerCase(),
-  );
+  return rows.filter((e) => sameOwner(e.userAddress, userAddress));
 }
 
 export async function addExecution(row: MirrorExecution): Promise<MirrorExecution> {

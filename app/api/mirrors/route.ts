@@ -1,4 +1,3 @@
-import { NextRequest, NextResponse } from "next/server";
 import {
   deleteMirrors,
   listMirrors,
@@ -6,125 +5,143 @@ import {
   upsertMirror,
 } from "@/lib/storage";
 import { defaultLiveMirrorChainKeys } from "@/lib/execution-config";
-import type { Chain, MirrorConfig, MirrorStatus } from "@/lib/types";
+import type { MirrorConfig } from "@/lib/types";
+import {
+  authError,
+  getAuthenticatedSession,
+  isOpsAdmin,
+  matchesSession,
+} from "@/lib/wallet-auth";
 
-export async function GET(request: NextRequest) {
-  const user = request.nextUrl.searchParams.get("user") ?? undefined;
-  const mirrors = await listMirrors(user);
-  return NextResponse.json({ mirrors });
+function error(message: string, status: number) {
+  return Response.json({ error: message }, { status });
 }
 
-export async function POST(request: NextRequest) {
-  const body = await request.json();
+async function requireSession(request: Request) {
+  const session = await getAuthenticatedSession(request).catch(authError);
+  return session ?? error("Unauthorized", 401);
+}
+
+export async function GET(request: Request) {
+  const headers = { "Cache-Control": "private, no-store" };
+  const params = new URL(request.url).searchParams;
+  if (await isOpsAdmin(request)) {
+    return Response.json({ mirrors: await listMirrors(params.get("user") ?? undefined) }, { headers });
+  }
+
+  const session = await requireSession(request);
+  if (session instanceof Response) return session;
+  if (params.getAll("user").some((user) => !matchesSession(session, user))) {
+    return error("Forbidden", 403);
+  }
+  return Response.json({ mirrors: await listMirrors(session.sub) }, { headers });
+}
+
+async function authorizeMutation(request: Request) {
+  const session = await requireSession(request);
+  if (session instanceof Response) return session;
+
+  const params = new URL(request.url).searchParams;
+  const body = request.body ? await request.json().catch(() => null) : {};
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return error("Invalid JSON object", 400);
+  }
+  for (const key of ["user", "userAddress"]) {
+    if (
+      params.getAll(key).some((user) => !matchesSession(session, user)) ||
+      (key in body && !matchesSession(session, body[key]))
+    ) {
+      return error("Forbidden", 403);
+    }
+  }
+  return { session, params, body };
+}
+
+export async function POST(request: Request) {
+  const auth = await authorizeMutation(request);
+  if (auth instanceof Response) return auth;
   const {
-    userAddress,
     alphaWallet,
     mode = "paper",
     perTradeCapUsd = 500,
     dailyCapUsd = 2000,
     userRatioPct = 10,
     allowedChains = defaultLiveMirrorChainKeys(),
-  } = body;
+  } = auth.body;
 
-  if (!userAddress || !alphaWallet) {
-    return NextResponse.json({ error: "Missing userAddress or alphaWallet" }, { status: 400 });
+  if (typeof alphaWallet !== "string" || !alphaWallet.trim()) {
+    return error("Missing alphaWallet", 400);
   }
 
   const mirror: MirrorConfig = {
-    id: `mirror-${Date.now().toString(36)}`,
-    userAddress,
+    id: `mirror-${crypto.randomUUID()}`,
+    userAddress: auth.session.sub,
     alphaWallet,
     status: "active",
     mode,
     perTradeCapUsd,
     dailyCapUsd,
     userRatioPct,
-    allowedChains: allowedChains as Chain[],
+    allowedChains,
     denylistTokens: [],
     createdAt: new Date().toISOString(),
   };
 
   const saved = await upsertMirror(mirror);
-  return NextResponse.json({ mirror: saved });
+  if (!saved) return error("Forbidden", 403);
+  return Response.json({ mirror: saved });
 }
 
-export async function PATCH(request: NextRequest) {
-  const body = await request.json();
+export async function PATCH(request: Request) {
+  const auth = await authorizeMutation(request);
+  if (auth instanceof Response) return auth;
+  const { session, body } = auth;
 
-  if (Array.isArray(body.ids) && body.userAddress && body.status) {
-    const status = body.status as MirrorStatus;
-    if (status !== "active" && status !== "paused") {
-      return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  if (Array.isArray(body.ids)) {
+    if (!body.ids.length || !body.ids.every((id: unknown) => typeof id === "string" && id)) {
+      return error("Missing or invalid mirror ids", 400);
     }
-    const result = await updateMirrorsStatus(
-      body.ids,
-      String(body.userAddress),
-      status,
-    );
-    if (result.updated.length === 0) {
-      const httpStatus = result.forbidden.length > 0 ? 403 : 404;
-      return NextResponse.json(
-        { error: "No mirrors updated", ...result },
-        { status: httpStatus },
-      );
+    if (body.status !== "active" && body.status !== "paused") {
+      return error("Invalid status", 400);
     }
-    return NextResponse.json({ ok: true, ...result });
+    const result = await updateMirrorsStatus(body.ids, session.sub, body.status);
+    if (result.forbidden.length) return error("Forbidden", 403);
+    if (!result.updated.length) return error("No mirrors updated", 404);
+    return Response.json({ ok: true, ...result });
   }
 
-  if (!body.id) {
-    return NextResponse.json({ error: "Missing mirror id" }, { status: 400 });
-  }
-
+  if (!body.id) return error("Missing mirror id", 400);
   const mirrors = await listMirrors();
   const existing = mirrors.find((m) => m.id === body.id);
-  if (!existing) {
-    return NextResponse.json({ error: "Mirror not found" }, { status: 404 });
-  }
+  if (!existing) return error("Mirror not found", 404);
+  if (!matchesSession(session, existing.userAddress)) return error("Forbidden", 403);
 
-  if (
-    body.userAddress &&
-    existing.userAddress.toLowerCase() !== String(body.userAddress).toLowerCase()
-  ) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const updated: MirrorConfig = { ...existing, ...body };
+  const updated: MirrorConfig = {
+    ...existing,
+    ...body,
+    userAddress: existing.userAddress,
+    createdAt: existing.createdAt,
+    id: existing.id,
+  };
   const saved = await upsertMirror(updated);
-  return NextResponse.json({ mirror: saved });
+  if (!saved) return error("Forbidden", 403);
+  return Response.json({ mirror: saved });
 }
 
-export async function DELETE(request: NextRequest) {
-  let userAddress = request.nextUrl.searchParams.get("user") ?? undefined;
-  let ids: string[] = [];
+export const PUT = PATCH;
 
-  const idsParam = request.nextUrl.searchParams.get("ids");
-  const idParam = request.nextUrl.searchParams.get("id");
-  if (idsParam) {
-    ids = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
-  } else if (idParam) {
-    ids = [idParam];
-  } else {
-    try {
-      const body = await request.json();
-      if (Array.isArray(body.ids)) ids = body.ids.filter(Boolean);
-      userAddress = userAddress ?? body.userAddress;
-    } catch {
-      // no JSON body
-    }
+export async function DELETE(request: Request) {
+  const auth = await authorizeMutation(request);
+  if (auth instanceof Response) return auth;
+  const { session, body, params } = auth;
+  const ids = params.get("ids")?.split(",").map((id) => id.trim()).filter(Boolean)
+    ?? (params.has("id") ? [params.get("id")] : body.ids ?? [body.id]);
+  if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string" && id)) {
+    return error("Missing or invalid mirror ids", 400);
   }
 
-  if (!ids.length || !userAddress) {
-    return NextResponse.json(
-      { error: "Missing ids (or id) and user" },
-      { status: 400 },
-    );
-  }
-
-  const result = await deleteMirrors(ids, userAddress);
-  if (result.removed.length === 0) {
-    const status = result.forbidden.length > 0 ? 403 : 404;
-    return NextResponse.json({ error: "No mirrors removed", ...result }, { status });
-  }
-
-  return NextResponse.json({ ok: true, ...result });
+  const result = await deleteMirrors(ids, session.sub);
+  if (result.forbidden.length) return error("Forbidden", 403);
+  if (!result.removed.length) return error("No mirrors removed", 404);
+  return Response.json({ ok: true, ...result });
 }

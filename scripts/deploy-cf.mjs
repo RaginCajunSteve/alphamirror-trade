@@ -20,6 +20,6 @@ function run(cmd, args) {
   if ((r.status ?? 1) !== 0) process.exit(r.status ?? 1);
 }
 
-run("npx", ["opennextjs-cloudflare", "build"]);
+run("npx", ["opennextjs-cloudflare", "build", "--dangerouslyUseUnsupportedNextVersion"]);
 // Deploy with wrangler OAuth — .env.local CLOUDFLARE_API_TOKEN lacks Workers deploy scope
 run("npx", ["wrangler", "deploy"]);

@@ -2,11 +2,12 @@
  * Solana Jupiter Live Mirror (client only) - adapted for main site
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { walletFetch } from "../wallet-auth-client";
 import { Connection, VersionedTransaction } from '@solana/web3.js';
 import { getJupiterQuote, buildJupiterSwapTransaction } from './jupiter-client';
 
 export async function getPendingSolanaMirrors(userId: string) {
-  const res = await fetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
+  const res = await walletFetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
   const data = await res.json();
   return data.pending || [];
 }
@@ -43,7 +44,7 @@ export async function executeSolanaMirror(
   const signature = await connection.sendRawTransaction(signedTx.serialize());
   await connection.confirmTransaction(signature, 'confirmed');
 
-  await fetch('/record-solana-mirror', {
+  await walletFetch('/record-solana-mirror', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pendingId: pending.id, userId: pubkeyStr, alpha, jupiterTx: signature }),

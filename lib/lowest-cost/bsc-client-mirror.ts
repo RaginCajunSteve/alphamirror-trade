@@ -3,13 +3,14 @@
  * Adapted from alphamirror-prod for alphamirror.trade Next.js
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { walletFetch } from "../wallet-auth-client";
 import { ethers } from 'ethers';
 
 const PANCAKE_V2_ROUTER = '0x10ed43c718714eb63d5aa57b78b54704e256024e';
 const WBNB = '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c';
 
 export async function getPendingBscMirrors(userId: string) {
-  const res = await fetch(`/pending-bsc?userId=${encodeURIComponent(userId)}`);
+  const res = await walletFetch(`/pending-bsc?userId=${encodeURIComponent(userId)}`);
   const data = await res.json();
   return data.pending || [];
 }
@@ -58,10 +59,10 @@ export async function executeBscClientMirror(pending: Record<string, any>, provi
 
   const receipt = await tx.wait();
 
-  await fetch('/mark-bsc-mirror-done', {
+  await walletFetch('/mark-bsc-mirror-done', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pendingId: pending.id, txHash: receipt.hash }),
+    body: JSON.stringify({ pendingId: pending.id, userId: pending.user_id, alpha: pending.alpha_wallet, txHash: receipt.hash }),
   });
 
   return receipt.hash;

@@ -1,0 +1,20 @@
+{
+  "name": "alphamirror-lowest-cost",
+  "account_id": "5d39e0d1c74578fc6762947412e84add",
+  "main": "cloudflare-lowest-cost-keeper.js",
+  "compatibility_date": "2026-06-21",
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "alphamirror",
+    "database_id": "6eeb7bf6-c99e-42eb-91e4-058fafbba1ef"
+  }],
+  "routes": [
+    { "pattern": "alphamirror.trade/pending-mirrors*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/pending-bsc*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/record-solana-mirror*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/mark-bsc-mirror-done*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/solana-webhook*", "zone_name": "alphamirror.trade" },
+    { "pattern": "alphamirror.trade/solana-rpc*", "zone_name": "alphamirror.trade" }
+  ],
+  "triggers": { "crons": ["*/3 * * * *"] }
+}

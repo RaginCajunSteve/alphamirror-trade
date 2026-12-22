@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useAccount } from "wagmi";
+import { ConnectSolana, WalletGate } from "@/components/WalletGate";
+import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import type { MirrorConfig, MirrorExecution, PlanId, Subscription } from "@/lib/types";
 import { formatAddress } from "@/lib/scoring";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
@@ -98,7 +99,25 @@ function statusBadgeClass(status: string): string {
 }
 
 export default function DashboardPage() {
-  const { address, isConnected } = useAccount();
+  const address = useWalletAddress();
+  if (!address) {
+    return (
+      <div className="rounded-xl border border-border bg-surface p-8 text-center">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <p className="mt-4 text-muted">Connect your wallet to view active mirrors.</p>
+        <ConnectSolana />
+      </div>
+    );
+  }
+
+  return (
+    <WalletGate address={address}>
+      <Dashboard address={address} />
+    </WalletGate>
+  );
+}
+
+function Dashboard({ address }: { address: string }) {
   const [mirrors, setMirrors] = useState<MirrorConfig[]>([]);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [executions, setExecutions] = useState<MirrorExecution[]>([]);
@@ -116,10 +135,10 @@ export default function DashboardPage() {
       else setRefreshing(true);
       try {
         const [mirrorData, queueData, execData, subData] = await Promise.all([
-          fetch(`/api/mirrors?user=${address}`).then((r) => r.json()),
-          fetch("/api/mirror-queue").then((r) => r.json()),
-          fetch(`/api/executions?user=${address}`).then((r) => r.json()),
-          fetch(`/api/subscriptions?user=${address}`).then((r) => r.json()),
+          walletFetch(`/api/mirrors?user=${address}`).then((r) => r.json()),
+          walletFetch("/api/mirror-queue").then((r) => r.json()),
+          walletFetch(`/api/executions?user=${address}`).then((r) => r.json()),
+          walletFetch(`/api/subscriptions?user=${address}`).then((r) => r.json()),
         ]);
         if (opts?.initial) setSelectedIds(new Set());
         const nextMirrors: MirrorConfig[] = mirrorData.mirrors ?? [];
@@ -155,7 +174,7 @@ export default function DashboardPage() {
   async function updateStatus(id: string, status: "active" | "paused") {
     const mirror = mirrors.find((m) => m.id === id);
     if (!mirror || !address) return;
-    const res = await fetch("/api/mirrors", {
+    const res = await walletFetch("/api/mirrors", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...mirror, status, userAddress: address }),
@@ -220,7 +239,7 @@ export default function DashboardPage() {
 
     setBulkBusy("remove");
     try {
-      const res = await fetch("/api/mirrors", {
+      const res = await walletFetch("/api/mirrors", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userAddress: address, ids }),
@@ -244,7 +263,7 @@ export default function DashboardPage() {
 
     setBulkBusy("pause");
     try {
-      const res = await fetch("/api/mirrors", {
+      const res = await walletFetch("/api/mirrors", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -291,21 +310,12 @@ export default function DashboardPage() {
   const activeMirrors = mirrors.filter((m) => m.status === "active").length;
   const statusMessage = dashboardStatusMessage(mirrors, mirrorExecutions, queue);
 
-  if (!isConnected) {
-    return (
-      <div className="rounded-xl border border-border bg-surface p-8 text-center">
-        <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="mt-4 text-muted">Connect your wallet to view active mirrors.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Dashboard</h1>
-          <p className="mt-2 font-mono text-sm text-muted">{formatAddress(address!)}</p>
+          <p className="mt-2 font-mono text-sm text-muted">{formatAddress(address)}</p>
           {lastSyncedAt && (
             <p className="mt-1 text-xs text-muted">
               Synced {lastSyncedAt.toLocaleTimeString()} · auto-refresh every 2 min

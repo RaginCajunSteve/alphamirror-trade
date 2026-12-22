@@ -1,6 +1,8 @@
 "use client";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { WalletGate } from "@/components/WalletGate";
+import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import React, { useEffect, useState, useCallback } from 'react';
 import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import { executeSolanaMirror } from '@/lib/lowest-cost/solana-client';
@@ -16,14 +18,27 @@ interface PendingMirror {
   status?: string;
 }
 
-export function UnifiedLiveMirrors({ userId, walletProvider }: { userId?: string; walletProvider?: any }) {
+type PanelProps = { userId?: string; walletProvider?: any };
+
+export function UnifiedLiveMirrors({ userId, walletProvider }: PanelProps) {
+  const connected = useWalletAddress();
+  const address = userId ?? connected;
+  if (!address) return <LivePanel />;
+  return (
+    <WalletGate address={address}>
+      <LivePanel userId={address} walletProvider={walletProvider} />
+    </WalletGate>
+  );
+}
+
+function LivePanel({ userId, walletProvider }: PanelProps) {
   const [pendings, setPendings] = useState<PendingMirror[]>([]);
   const [loading, setLoading] = useState(false);
 
   const fetchPendings = useCallback(async () => {
     if (!userId) return;
     try {
-      const res = await fetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
+      const res = await walletFetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
       const data = await res.json();
       setPendings(data.pending || []);
     } catch (e) {
@@ -60,7 +75,7 @@ export function UnifiedLiveMirrors({ userId, walletProvider }: { userId?: string
           return;
         }
         const { Connection } = await import('@solana/web3.js');
-        const conn = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
+        const conn = new Connection(window.location.origin + '/solana-rpc', 'confirmed');
         const sig = await executeSolanaMirror(p, solWallet, {}, conn);
         alert(`Solana mirror sent: ${sig}`);
       }

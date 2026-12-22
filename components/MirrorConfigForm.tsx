@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ConnectSolana, WalletGate } from "@/components/WalletGate";
+import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import {
   useAccount,
   useSwitchChain,
@@ -28,7 +30,25 @@ import { DisclaimerBanner } from "./DisclaimerBanner";
 const ALL_CHAINS: Chain[] = WATCH_CHAINS;
 
 export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
-  const { address, isConnected, chainId } = useAccount();
+  const address = useWalletAddress();
+  if (!address) {
+    return (
+      <div className="rounded-xl border border-border bg-surface p-6 text-center">
+        <p className="text-muted">Connect your wallet to configure mirroring.</p>
+        <ConnectSolana />
+      </div>
+    );
+  }
+
+  return (
+    <WalletGate address={address}>
+      <MirrorForm address={address} alphaWallet={alphaWallet} />
+    </WalletGate>
+  );
+}
+
+function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: string }) {
+  const { chainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const [mode, setMode] = useState<MirrorMode>("paper");
   const [perTradeCap, setPerTradeCap] = useState(500);
@@ -46,8 +66,8 @@ export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
   useEffect(() => {
     if (!address) return;
     Promise.all([
-      fetch(`/api/subscriptions?user=${address}`).then((r) => r.json()),
-      fetch(`/api/mirrors?user=${address}`).then((r) => r.json()),
+      walletFetch(`/api/subscriptions?user=${address}`).then((r) => r.json()),
+      walletFetch(`/api/mirrors?user=${address}`).then((r) => r.json()),
     ]).then(([subData, mirrorData]) => {
       setPlan((subData.subscription as Subscription)?.plan ?? "free");
       setMirrorCount(mirrorData.mirrors?.length ?? 0);
@@ -123,6 +143,12 @@ export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
     setStatus("saving");
     setErrorMsg(null);
 
+    if (mode === "live" && !address.startsWith("0x")) {
+      setStatus("error");
+      setErrorMsg("Connect an EVM wallet for live router mirroring.");
+      return;
+    }
+
     if (mode === "live" && plan !== "pro") {
       setStatus("error");
       setErrorMsg("Live mirroring requires Pro. Upgrade at /pricing.");
@@ -139,7 +165,7 @@ export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
     }
 
     try {
-      const res = await fetch("/api/mirrors", {
+      const res = await walletFetch("/api/mirrors", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -180,14 +206,6 @@ export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
       );
       setTxStep(null);
     }
-  }
-
-  if (!isConnected) {
-    return (
-      <div className="rounded-xl border border-border bg-surface p-6 text-center">
-        <p className="text-muted">Connect your wallet to configure mirroring.</p>
-      </div>
-    );
   }
 
   return (
