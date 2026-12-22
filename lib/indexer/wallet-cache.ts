@@ -86,7 +86,9 @@ export async function getCachedWalletEnrichment(
     if (validEntry(entry, address)) {
       const age = now() - entry.cachedAt;
       const enrichedAt = new Date(entry.cachedAt).toISOString();
-      if (age >= 0 && age < WALLET_ENRICH_FRESH_MS) {
+      const hasErrors = Array.isArray(entry.data.swapErrors) && entry.data.swapErrors.length > 0;
+      const freshWindow = hasErrors ? 60_000 : WALLET_ENRICH_FRESH_MS;
+      if (age >= 0 && age < freshWindow) {
         return { data: entry.data, status: "hit", enrichedAt };
       }
       if (age >= WALLET_ENRICH_FRESH_MS && age < WALLET_ENRICH_TTL_SECONDS * 1000) {

@@ -11,11 +11,14 @@ import type { LeaderboardResponse } from "@/lib/indexer/leaderboard";
 const windows: Window[] = ["30d", "90d", "180d"];
 const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
   { key: "all", label: "All chains" },
+  { key: "solana", label: "Solana" },
   { key: "xrpl", label: "XRPL" },
   { key: "base", label: "Base" },
   { key: "ethereum", label: "Ethereum" },
   { key: "arbitrum", label: "Arbitrum" },
+  { key: "optimism", label: "Optimism" },
   { key: "bsc", label: "BSC" },
+  { key: "avalanche", label: "Avalanche" },
 ];
 
 const CLIENT_CACHE_TTL_MS = 2 * 60_000;
@@ -96,7 +99,10 @@ export default function LeaderboardPage() {
     );
     const raw = params.get("window") as Window | null;
     const initial = windows.includes(raw as Window) ? (raw as Window) : "90d";
+    const rawChain = params.get("chain")?.toLowerCase() ?? "all";
+    const matchedChain = chainFilters.find((f) => f.key === rawChain)?.key ?? "all";
     setCurrentWindow(initial);
+    setChainFilter(matchedChain);
     loadWindow(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -166,7 +172,15 @@ export default function LeaderboardPage() {
             <button
               key={f.key}
               type="button"
-              onClick={() => setChainFilter(f.key)}
+              onClick={() => {
+                setChainFilter(f.key);
+                if (typeof window !== "undefined") {
+                  const url = new URL(window.location.href);
+                  if (f.key === "all") url.searchParams.delete("chain");
+                  else url.searchParams.set("chain", f.key);
+                  window.history.replaceState({}, "", url.toString());
+                }
+              }}
               className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
                 chainFilter === f.key
                   ? "border-accent bg-accent/10 text-accent"

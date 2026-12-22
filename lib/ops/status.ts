@@ -6,7 +6,23 @@ import {
   getMaintenanceWindows,
   getOpsState,
 } from "./storage";
+import { getLeaderboardMeta } from "@/lib/indexer/storage";
+import { getDataContext } from "@/lib/data-adapter";
 import type { PublicStatus } from "./types";
+
+export interface SubsystemHealth {
+  indexerFresh: boolean;
+  indexerScoredAt: string | null;
+  evmEnrichmentErrorRate: number | null;
+  degradedReasons: string[];
+}
+
+export interface HonestPublicStatus extends PublicStatus {
+  effectiveHealth: "healthy" | "degraded" | "down";
+  subsystems: SubsystemHealth;
+}
+
+const INDEXER_STALE_MS = 24 * 60 * 60 * 1000;
 
 export async function getPublicStatus(): Promise<PublicStatus> {
   const [windows, state] = await Promise.all([
@@ -48,5 +64,85 @@ export async function getPublicStatus(): Promise<PublicStatus> {
     maintenance: banner ? maintenance : null,
     lastCheckedAt: state.lastRunAt,
     expectedBackAt,
+  };
+}
+
+export async function getDetailedPublicStatus(): Promise<HonestPublicStatus> {
+  const [baseStatus, state, meta, dataCtx] = await Promise.all([
+    getPublicStatus(),
+    getOpsState(),
+    getLeaderboardMeta().catch(() => null),
+    getDataContext().catch(() => ({ kv: null })),
+  ]);
+
+  const degradedReasons: string[] = [];
+
+  const scoredAt = meta?.scoredAt ?? null;
+  let indexerFresh = true;
+  if (!scoredAt) {
+    indexerFresh = false;
+    degradedReasons.push("Leaderboard indexer has no recorded score timestamp");
+  } else {
+    const ageMs = Date.now() - Date.parse(scoredAt);
+    if (Number.isFinite(ageMs) && ageMs > INDEXER_STALE_MS) {
+      indexerFresh = false;
+      degradedReasons.push(`Leaderboard indexer data is stale (${Math.round(ageMs / 3_600_000)}h old)`);
+    }
+  }
+
+  let evmEnrichmentErrorRate: number | null = null;
+  try {
+    if (dataCtx.kv) {
+      const cached = (await dataCtx.kv.get("leaderboard-cache:90d", "json")) as {
+        data?: { wallets?: Array<{ chainsActive?: string[]; enrichment?: { swapErrors?: string[] } }> };
+      } | null;
+      const wallets = cached?.data?.wallets ?? [];
+      const evmWallets = wallets.filter(
+        (w) => Array.isArray(w.chainsActive) && w.chainsActive.some((c) => c !== "xrpl" && c !== "solana"),
+      );
+      if (evmWallets.length > 0) {
+        const errored = evmWallets.filter((w) => (w.enrichment?.swapErrors?.length ?? 0) > 0).length;
+        evmEnrichmentErrorRate = Math.round((errored / evmWallets.length) * 100) / 100;
+        if (evmEnrichmentErrorRate >= 0.5) {
+          degradedReasons.push(
+            `EVM swap-scan RPC errors affecting ${errored}/${evmWallets.length} wallets (${Math.round(evmEnrichmentErrorRate * 100)}%)`,
+          );
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const opsHealth = state.health?.overall ?? "healthy";
+  if (opsHealth === "degraded") degradedReasons.push("Ops health check reported degraded status");
+  else if (opsHealth === "down") degradedReasons.push("Ops health check reported service down");
+
+  const down = opsHealth === "down";
+  const degraded = !down && (opsHealth === "degraded" || degradedReasons.length > 0);
+  const effectiveHealth: "healthy" | "degraded" | "down" = down
+    ? "down"
+    : degraded
+      ? "degraded"
+      : "healthy";
+
+  let headline = baseStatus.headline;
+  if (!baseStatus.maintenance && down) {
+    headline = "Service disruption — investigating";
+  } else if (!baseStatus.maintenance && degraded) {
+    headline = "Partial degradation — monitoring";
+  }
+
+  return {
+    ...baseStatus,
+    headline,
+    operational: down ? false : baseStatus.operational,
+    effectiveHealth,
+    subsystems: {
+      indexerFresh,
+      indexerScoredAt: scoredAt,
+      evmEnrichmentErrorRate,
+      degradedReasons,
+    },
   };
 }

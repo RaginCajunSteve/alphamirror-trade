@@ -2,19 +2,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import fs from "fs";
 import path from "path";
-import { DeployGuide } from "@/components/DeployGuide";
+import { LiveMirrorGuide } from "@/components/LiveMirrorGuide";
 import { MirrorConfigForm } from "@/components/MirrorConfigForm";
-import { StrategyPlaybook } from "@/components/StrategyPlaybook";
+import { SolanaCopyPanel } from "@/components/SolanaCopyPanel";
+import { XrplCopyPanel } from "@/components/XrplCopyPanel";
 import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { formatAddress } from "@/lib/scoring";
+import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
 
 export async function generateStaticParams() {
   try {
     const dataDir = path.join(process.cwd(), "data");
     const eliteRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "leaderboard-elite.json"), "utf8"));
     const candsRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "leaderboard-candidates.json"), "utf8"));
+
     const eliteAddrs = (eliteRaw.wallets || eliteRaw || []).map((w: { address?: string }) => w.address).filter(Boolean) as string[];
     const candAddrs = (candsRaw.wallets || candsRaw || []).slice(0, 20).map((w: { address?: string }) => w.address).filter(Boolean) as string[];
+
     const all = Array.from(new Set([...eliteAddrs, ...candAddrs]));
     return all.map((address) => ({ address }));
   } catch {
@@ -22,32 +26,70 @@ export async function generateStaticParams() {
   }
 }
 
-export default async function CopyPage({
+export default async function CopyWalletPage({
   params,
 }: {
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+
+  if (isSolanaAddress(address)) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm text-muted">Copy Solana wallet</p>
+            <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(address)}</h1>
+            <p className="mt-1 break-all font-mono text-xs text-muted">{address}</p>
+          </div>
+          <Link
+            href={`/wallet/${address}`}
+            className="rounded-xl border border-border px-4 py-2 text-sm text-muted hover:text-foreground"
+          >
+            ← Back to wallet
+          </Link>
+        </div>
+        <SolanaCopyPanel alphaAddress={address} />
+      </div>
+    );
+  }
+
+  if (isXrplAddress(address)) {
+    const wallet = await getWalletBasicFromIndexer(address);
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm text-muted">Copy XRPL wallet</p>
+            <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(address)}</h1>
+            <p className="mt-1 text-sm text-muted">
+              {wallet?.strategy.archetype ?? "XRPL DEX Trader (Non-custodial XRPL signing)"}
+            </p>
+          </div>
+          <Link
+            href={`/wallet/${address}`}
+            className="rounded-xl border border-border px-4 py-2 text-sm text-muted hover:text-foreground"
+          >
+            ← Back to wallet
+          </Link>
+        </div>
+        <XrplCopyPanel alphaAddress={address} />
+      </div>
+    );
+  }
+
   const wallet = await getWalletBasicFromIndexer(address);
   if (!wallet) notFound();
 
   return (
     <div className="space-y-8">
       <div>
-        <Link
-          href={`/wallet/${address}`}
-          prefetch={false}
-          className="text-sm text-accent hover:underline"
-        >
-          ← Back to wallet
-        </Link>
-        <h1 className="mt-4 text-3xl font-bold">Copy strategy</h1>
-        <p className="mt-2 font-mono text-muted">{formatAddress(wallet.address)}</p>
+        <p className="text-sm text-muted">Copy strategy</p>
+        <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(wallet.address)}</h1>
+        <p className="mt-2 text-muted">{wallet.strategy.archetype}</p>
       </div>
-
-      <StrategyPlaybook strategy={wallet.strategy} />
-      <DeployGuide />
       <MirrorConfigForm alphaWallet={wallet.address} />
+      <LiveMirrorGuide />
     </div>
   );
 }

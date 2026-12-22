@@ -1,11 +1,11 @@
-import type { Address } from "viem";
 import type { Chain } from "@/lib/types";
-import { isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { raceJsonRpc } from "./fast-rpc";
 import { detectRecentSwapActivity, type SwapActivity } from "./swaps";
-import { getIndexerEnv, getRpcClient } from "./rpc-client";
+import { getIndexerEnv } from "./rpc-client";
 
-const RPC_TIMEOUT_MS = 2_500;
-const ENRICH_MAX_MS = 3_000;
+const RPC_TIMEOUT_MS = 4_000;
+const ENRICH_MAX_MS = 6_500;
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -17,6 +17,15 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   } finally {
     clearTimeout(timer!);
   }
+}
+
+function isNonEvm(address: string, chain?: Chain): boolean {
+  return (
+    chain === "xrpl" ||
+    chain === "solana" ||
+    isXrplAddress(address) ||
+    isSolanaAddress(address)
+  );
 }
 
 export interface OnChainActivity {
@@ -37,26 +46,27 @@ export interface WalletEnrichment {
 }
 
 function emptyEnrichment(address: string, chains: Chain[], reason: string): WalletEnrichment {
+  const nonEvmWallet = isNonEvm(address);
   return {
     address,
     activity: chains.map((chain) => ({
       chain,
       txCount: null,
-      error: chain === "xrpl" || isXrplAddress(address) ? undefined : reason,
+      error: isNonEvm(address, chain) ? undefined : reason,
     })),
     swapActivity: chains.map((chain) => ({
       chain,
       recentTransfers: null,
       dexSwaps: null,
       blocksScanned: 0,
-      error: chain === "xrpl" || isXrplAddress(address) ? undefined : reason,
+      error: isNonEvm(address, chain) ? undefined : reason,
     })),
     totalTxCount: 0,
     recentTransferCount: 0,
     dexSwapCount: 0,
-    live: chains.includes("xrpl") || isXrplAddress(address),
+    live: nonEvmWallet || chains.includes("xrpl") || chains.includes("solana"),
     swapErrors: chains
-      .filter((c) => c !== "xrpl" && !isXrplAddress(address))
+      .filter((c) => !isNonEvm(address, c))
       .map((c) => `${c}: ${reason}`),
   };
 }
@@ -65,7 +75,7 @@ async function computeEnrichment(
   address: string,
   chains: Chain[],
 ): Promise<WalletEnrichment> {
-  if (chains.length === 0 || (chains.every((c) => c === "xrpl") || isXrplAddress(address))) {
+  if (chains.length === 0 || chains.every((c) => isNonEvm(address, c))) {
     return {
       address,
       activity: chains.map((chain) => ({ chain, txCount: null })),
@@ -78,7 +88,7 @@ async function computeEnrichment(
       totalTxCount: 0,
       recentTransferCount: 0,
       dexSwapCount: 0,
-      live: chains.includes("xrpl") || isXrplAddress(address),
+      live: isNonEvm(address) || chains.includes("xrpl") || chains.includes("solana"),
       swapErrors: [],
     };
   }
@@ -88,19 +98,18 @@ async function computeEnrichment(
   const [activity, swapActivity] = await Promise.all([
     Promise.all(
       chains.map(async (chain): Promise<OnChainActivity> => {
-        if (chain === "xrpl" || isXrplAddress(address)) {
+        if (isNonEvm(address, chain)) {
           return { chain, txCount: null };
         }
-        const client = getRpcClient(chain, env, RPC_TIMEOUT_MS);
-        if (!client) {
-          return { chain, txCount: null, error: "unsupported chain" };
-        }
         try {
-          const count = await withTimeout(
-            client.getTransactionCount({ address: address as Address }),
+          const hexCount = await raceJsonRpc<string>(
+            chain,
+            "eth_getTransactionCount",
+            [address, "latest"],
+            env,
             RPC_TIMEOUT_MS,
           );
-          return { chain, txCount: Number(count) };
+          return { chain, txCount: Number(BigInt(hexCount)) };
         } catch (err) {
           return {
             chain,
@@ -127,6 +136,7 @@ async function computeEnrichment(
     .map((s) => `${s.chain}: ${s.error}`);
   const live =
     chains.includes("xrpl") ||
+    chains.includes("solana") ||
     activity.some((a) => a.txCount !== null) ||
     swapActivity.some((s) => s.recentTransfers !== null || s.dexSwaps !== null);
 
@@ -146,6 +156,23 @@ export async function enrichWallet(
   address: string,
   chains: Chain[],
 ): Promise<WalletEnrichment> {
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    return {
+      address,
+      activity: chains.map((chain) => ({ chain, txCount: null })),
+      swapActivity: chains.map((chain) => ({
+        chain,
+        recentTransfers: null,
+        dexSwaps: null,
+        blocksScanned: 0,
+      })),
+      totalTxCount: 0,
+      recentTransferCount: 0,
+      dexSwapCount: 0,
+      live: false,
+      swapErrors: [],
+    };
+  }
   try {
     return await withTimeout(computeEnrichment(address, chains), ENRICH_MAX_MS);
   } catch {

@@ -5,6 +5,8 @@ import path from "path";
 import { EquityCurveChart } from "@/components/EquityCurveChart";
 import { IndexerBadge } from "@/components/IndexerBadge";
 import { StrategyPlaybook } from "@/components/StrategyPlaybook";
+import { SolanaWalletView } from "@/components/SolanaWalletView";
+import { isSolanaAddress } from "@/lib/validation";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { formatAddress, formatPct } from "@/lib/scoring";
 import type { Window } from "@/lib/types";
@@ -31,6 +33,9 @@ export default async function WalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+  if (isSolanaAddress(address)) {
+    return <SolanaWalletView address={address} />;
+  }
   const pageData = await getWalletPageData(address);
   if (!pageData) notFound();
 

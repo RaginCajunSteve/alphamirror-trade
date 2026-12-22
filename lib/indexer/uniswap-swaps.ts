@@ -1,47 +1,29 @@
-import { parseAbiItem, type Address } from "viem";
 import type { Chain } from "@/lib/types";
-import { isXrplAddress } from "@/lib/validation";
-import { fetchLogsChunked } from "./chunked-logs";
-import { getRpcClient, type RpcEnv } from "./rpc-client";
+import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { fastGetLogs, padAddressTopic, raceJsonRpc, type RawRpcLog } from "./fast-rpc";
+import type { RpcEnv } from "./rpc-client";
 
-const RPC_TIMEOUT_MS = 2_500;
-const MAX_LOG_CHUNKS = 15;
+const RPC_TIMEOUT_MS = 4_000;
+const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
-/** Recent window sized for per-request enrichment (not full indexer scan). */
+/** Recent window sized for fast per-request public-RPC enrichment. */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(2_000),
-  base: BigInt(2_000),
-  arbitrum: BigInt(5_000),
-  polygon: BigInt(3_000),
-  unichain: BigInt(2_000),
-  linea: BigInt(2_000),
-  blast: BigInt(2_000),
-  optimism: BigInt(2_000),
-  bsc: BigInt(3_000),
-  avalanche: BigInt(2_000),
-  scroll: BigInt(2_000),
+  ethereum: BigInt(1_000),
+  base: BigInt(1_000),
+  arbitrum: BigInt(2_000),
+  polygon: BigInt(1_000),
+  unichain: BigInt(1_000),
+  linea: BigInt(1_000),
+  blast: BigInt(1_000),
+  optimism: BigInt(1_000),
+  bsc: BigInt(1_000),
+  avalanche: BigInt(1_000),
+  scroll: BigInt(1_000),
   xrpl: BigInt(0),
+  solana: BigInt(0),
 };
 
-const swapEvent = parseAbiItem(
-  "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
-);
-
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("rpc timeout")), ms);
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    clearTimeout(timer!);
-  }
-}
-
-function dedupeLogs(
-  logs: Array<{ transactionHash: string | null; logIndex: number | null }>,
-): typeof logs {
+function dedupeLogs(logs: RawRpcLog[]): RawRpcLog[] {
   const seen = new Set<string>();
   return logs.filter((log) => {
     if (!log.transactionHash) return false;
@@ -66,53 +48,28 @@ export async function detectUniswapV3Swaps(
 ): Promise<DexSwapActivity[]> {
   return Promise.all(
     chains.map(async (chain): Promise<DexSwapActivity> => {
-      if (chain === "xrpl" || isXrplAddress(address)) {
+      if (chain === "xrpl" || chain === "solana" || isXrplAddress(address) || isSolanaAddress(address)) {
         return { chain, dexSwaps: null, blocksScanned: 0 };
-      }
-      const client = getRpcClient(chain, env, RPC_TIMEOUT_MS);
-      if (!client) {
-        return { chain, dexSwaps: null, blocksScanned: 0, error: "unsupported chain" };
       }
 
       try {
-        const latest = (await withTimeout(
-          client.getBlockNumber(),
-          RPC_TIMEOUT_MS,
-        )) as bigint;
-        const lookback = LOOKBACK_BLOCKS[chain];
+        const hexBlock = await raceJsonRpc<string>(chain, "eth_blockNumber", [], env, RPC_TIMEOUT_MS);
+        const latest = BigInt(hexBlock);
+        const lookback = LOOKBACK_BLOCKS[chain] ?? BigInt(1_000);
         const fromBlock = latest > lookback ? latest - lookback : BigInt(0);
+        const padded = padAddressTopic(address);
 
         const [asSender, asRecipient] = await Promise.all([
-          withTimeout(
-            fetchLogsChunked(
-              client,
-              { event: swapEvent, args: { sender: address as Address } },
-              fromBlock,
-              latest,
-              chain,
-              { maxChunks: MAX_LOG_CHUNKS },
-            ),
-            RPC_TIMEOUT_MS,
-          ),
-          withTimeout(
-            fetchLogsChunked(
-              client,
-              { event: swapEvent, args: { recipient: address as Address } },
-              fromBlock,
-              latest,
-              chain,
-              { maxChunks: MAX_LOG_CHUNKS },
-            ),
-            RPC_TIMEOUT_MS,
-          ),
+          fastGetLogs(chain, [UNISWAP_V3_SWAP_TOPIC, padded], fromBlock, latest, env, RPC_TIMEOUT_MS),
+          fastGetLogs(chain, [UNISWAP_V3_SWAP_TOPIC, null, padded], fromBlock, latest, env, RPC_TIMEOUT_MS),
         ]);
 
-        const logs = dedupeLogs([...asSender, ...asRecipient]);
+        const logs = dedupeLogs([...asSender.logs, ...asRecipient.logs]);
 
         return {
           chain,
           dexSwaps: logs.length,
-          blocksScanned: Number(latest - fromBlock),
+          blocksScanned: Math.max(asSender.blocksScanned, asRecipient.blocksScanned),
         };
       } catch (err) {
         return {

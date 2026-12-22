@@ -8,8 +8,8 @@ var FREE_BSC_RPCS = [
   "https://bsc-dataseed.bnbchain.org",
   "https://bsc-dataseed.nariox.org",
   "https://bsc-rpc.publicnode.com",
+  "https://bsc-dataseed1.defibit.io",
   "https://bsc.publicnode.com",
-  "https://bsc-mainnet.public.blastapi.io",
   "https://rpc.ankr.com/bsc",
   "https://bsc-dataseed-public.bnbchain.org",
   "https://bsc.nodereal.io"
@@ -1307,7 +1307,7 @@ async function finalizeSwapTransaction(result, env, { senderTier = "swqos" } = {
       ]);
       const val = data?.result?.value;
       const consumed = Number(val?.unitsConsumed);
-      if (!val?.err && Number.isFinite(consumed) && consumed >= 20_000) {
+      if (!val?.err && Number.isFinite(consumed) && consumed > 0) {
         const tightCu = Math.min(1_400_000, Math.max(50_000, Math.ceil(consumed * 1.15)));
         txBase64 = patchComputeUnitLimit(txBase64, tightCu);
         computeUnits = { simulated: consumed, limit: tightCu, source: "simulation" };
@@ -1317,9 +1317,29 @@ async function finalizeSwapTransaction(result, env, { senderTier = "swqos" } = {
             maxLamports: Math.min(5_000_000, Math.max(10_000, Math.round((result.priorityFee.recommendedMicroLamports * tightCu) / 1_000_000)))
           };
         }
+      } else if (val?.err) {
+        const reason = typeof val.err === "string" ? val.err : JSON.stringify(val.err);
+        computeUnits = {
+          simulated: Number.isFinite(consumed) && consumed > 0 ? consumed : null,
+          limit: originalCu,
+          source: "default",
+          reason: "simulation_error:" + reason.slice(0, 120)
+        };
+      } else if (data?.error) {
+        computeUnits = {
+          simulated: null,
+          limit: originalCu,
+          source: "default",
+          reason: "rpc_error:" + String(data.error.message || data.error.code || "unknown").slice(0, 120)
+        };
       }
-    } catch {
-      // Simulation unavailable: keep provider CU limit
+    } catch (simErr) {
+      computeUnits = {
+        simulated: null,
+        limit: originalCu,
+        source: "default",
+        reason: "simulation_unavailable:" + (simErr instanceof Error ? simErr.message : "error").slice(0, 120)
+      };
     }
   }
 

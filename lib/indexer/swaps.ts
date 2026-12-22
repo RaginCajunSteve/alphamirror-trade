@@ -1,44 +1,28 @@
-import { parseAbiItem, type Address } from "viem";
 import type { Chain } from "@/lib/types";
-import { isXrplAddress } from "@/lib/validation";
-import { fetchLogsChunked } from "./chunked-logs";
-import { getRpcClient, type RpcEnv } from "./rpc-client";
+import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { fastGetLogs, padAddressTopic, raceJsonRpc } from "./fast-rpc";
+import type { RpcEnv } from "./rpc-client";
 import { detectUniswapV3Swaps } from "./uniswap-swaps";
 
-const RPC_TIMEOUT_MS = 2_500;
-const MAX_LOG_CHUNKS = 15;
+const RPC_TIMEOUT_MS = 4_000;
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-/** Recent window sized for per-request enrichment (not full indexer scan). */
+/** Recent window sized for fast per-request public-RPC enrichment. */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(2_000),
-  base: BigInt(2_000),
-  arbitrum: BigInt(5_000),
-  polygon: BigInt(3_000),
-  unichain: BigInt(2_000),
-  linea: BigInt(2_000),
-  blast: BigInt(2_000),
-  optimism: BigInt(2_000),
-  bsc: BigInt(3_000),
-  avalanche: BigInt(2_000),
-  scroll: BigInt(2_000),
+  ethereum: BigInt(1_000),
+  base: BigInt(1_000),
+  arbitrum: BigInt(2_000),
+  polygon: BigInt(1_000),
+  unichain: BigInt(1_000),
+  linea: BigInt(1_000),
+  blast: BigInt(1_000),
+  optimism: BigInt(1_000),
+  bsc: BigInt(1_000),
+  avalanche: BigInt(1_000),
+  scroll: BigInt(1_000),
   xrpl: BigInt(0),
+  solana: BigInt(0),
 };
-
-const transferEvent = parseAbiItem(
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
-);
-
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("rpc timeout")), ms);
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    clearTimeout(timer!);
-  }
-}
 
 export interface SwapActivity {
   chain: Chain;
@@ -56,42 +40,27 @@ export async function detectRecentSwapActivity(
   const [transfers, dex] = await Promise.all([
     Promise.all(
       chains.map(async (chain): Promise<SwapActivity> => {
-        if (chain === "xrpl" || isXrplAddress(address)) {
+        if (chain === "xrpl" || chain === "solana" || isXrplAddress(address) || isSolanaAddress(address)) {
           return {
             chain,
             recentTransfers: null,
             dexSwaps: null,
             blocksScanned: 0,
-          };
-        }
-        const client = getRpcClient(chain, env, RPC_TIMEOUT_MS);
-        if (!client) {
-          return {
-            chain,
-            recentTransfers: null,
-            dexSwaps: null,
-            blocksScanned: 0,
-            error: "unsupported chain",
           };
         }
 
         try {
-          const latest = (await withTimeout(
-            client.getBlockNumber(),
-            RPC_TIMEOUT_MS,
-          )) as bigint;
-          const lookback = LOOKBACK_BLOCKS[chain];
+          const hexBlock = await raceJsonRpc<string>(chain, "eth_blockNumber", [], env, RPC_TIMEOUT_MS);
+          const latest = BigInt(hexBlock);
+          const lookback = LOOKBACK_BLOCKS[chain] ?? BigInt(1_000);
           const fromBlock = latest > lookback ? latest - lookback : BigInt(0);
 
-          const logs = await withTimeout(
-            fetchLogsChunked(
-              client,
-              { event: transferEvent, args: { from: address as Address } },
-              fromBlock,
-              latest,
-              chain,
-              { maxChunks: MAX_LOG_CHUNKS },
-            ),
+          const { logs, blocksScanned } = await fastGetLogs(
+            chain,
+            [TRANSFER_TOPIC, padAddressTopic(address)],
+            fromBlock,
+            latest,
+            env,
             RPC_TIMEOUT_MS,
           );
 
@@ -99,7 +68,7 @@ export async function detectRecentSwapActivity(
             chain,
             recentTransfers: logs.length,
             dexSwaps: null,
-            blocksScanned: Number(latest - fromBlock),
+            blocksScanned,
           };
         } catch (err) {
           return {

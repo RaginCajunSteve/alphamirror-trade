@@ -14,6 +14,7 @@ const DEFAULT_RPC: Record<Chain, string[]> = {
   avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com"],
   scroll: ["https://rpc.scroll.io", "https://scroll-rpc.publicnode.com"],
   xrpl: [],
+  solana: [],
 };
 
 export type RpcEnv = Record<string, string | undefined>;

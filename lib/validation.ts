@@ -10,6 +10,11 @@ export function isXrplAddress(address: string): boolean {
   return XRPL_ADDRESS_RE.test(address.trim());
 }
 
+export function isSolanaAddress(address: string): boolean {
+  const trimmed = address.trim();
+  return SOLANA_ADDRESS_RE.test(trimmed) && !XRPL_ADDRESS_RE.test(trimmed);
+}
+
 const mirrorId = z.string().trim().min(1);
 export const mirrorIds = z.array(mirrorId).min(1);
 const cap = z.number().finite().nonnegative();
