@@ -184,7 +184,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
 
       if (isXrplTarget) {
         setStatus("saved");
-        setErrorMsg("XRPL mirror saved. Swap signals from xrpl17 will queue on your dashboard for paper review or client-side signing (non-custodial).");
+        setErrorMsg("XRPL mirror saved. Swap signals from XRPL will queue on your dashboard for paper review or client-side signing (non-custodial).");
         return;
       }
 
@@ -241,7 +241,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
           </div>
           <p className="mt-2 text-xs text-muted">
             {isXrplTarget
-              ? "XRPL mirroring is strictly non-custodial (paper or client-signed signals from xrpl17 — private keys are never stored or used on the server)."
+              ? "XRPL mirroring is strictly non-custodial (paper or client-signed signals from XRPL — private keys are never stored or used on the server)."
               : "Paper simulates when we detect activity on your allowed chains."}
           </p>
           <p className="mt-1 text-xs text-muted hidden"> Live submits on-chain

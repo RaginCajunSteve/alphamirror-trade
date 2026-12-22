@@ -558,7 +558,7 @@ function Dashboard({ address }: { address: string }) {
         <div className="rounded-xl border border-border bg-surface p-5">
           <h2 className="font-semibold">Watcher queue (recent)</h2>
           <p className="mt-1 text-sm text-muted">
-            Alpha activity detected on {keeperWatchChainsLabel()} and XRPL (xrpl17, paper/client-signed signals).
+            Alpha activity detected on {keeperWatchChainsLabel()} and XRPL (paper/client-signed signals).
           </p>
           <ul className="mt-4 space-y-2">
             {queue.slice(0, 8).map((q) => (

@@ -11,7 +11,7 @@ import type { LeaderboardResponse } from "@/lib/indexer/leaderboard";
 const windows: Window[] = ["30d", "90d", "180d"];
 const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
   { key: "all", label: "All chains" },
-  { key: "xrpl", label: "XRPL (xrpl17)" },
+  { key: "xrpl", label: "XRPL" },
   { key: "base", label: "Base" },
   { key: "ethereum", label: "Ethereum" },
   { key: "arbitrum", label: "Arbitrum" },
@@ -81,7 +81,7 @@ export default function LeaderboardPage() {
           trades, ≥${MIN_VOLUME_USD} volume, and positive ROI in the selected window.
         </p>
         <p className="mt-1 text-sm text-accent">
-          XRPL (live via xrpl17 validator feed), Solana &amp; BSC elites can be mirrored non-custodially (paper or client-signed — never custodial). 
+          XRPL (live validator feed), Solana &amp; BSC elites can be mirrored non-custodially (paper or client-signed — never custodial). 
           Connect wallet on the <Link href="/dashboard" className="underline">dashboard</Link> to see pending mirrors. 
           Use support chat to request more Solana wallets be tracked.
         </p>

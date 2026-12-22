@@ -107,7 +107,7 @@ test("POST /api/ops/indexer-failover merges XRPL candidates and elite wallets wi
     ...evmWallet,
     address: VALID_XRPL,
     chainsActive: ["xrpl"],
-    strategy: { ...evmWallet.strategy, wallet: VALID_XRPL, archetype: "XRPL DEX / AMM trader (xrpl17)" },
+    strategy: { ...evmWallet.strategy, wallet: VALID_XRPL, archetype: "XRPL DEX / AMM trader" },
   };
 
   const res = await failoverRoute.POST(new Request("https://alphamirror.trade/api/ops/indexer-failover", {
@@ -116,7 +116,7 @@ test("POST /api/ops/indexer-failover merges XRPL candidates and elite wallets wi
     body: JSON.stringify({
       mode: "xrpl",
       mergeElite: true,
-      candidates: [{ address: VALID_XRPL, chains: ["xrpl"], lastSeen: 1797950000, source: "pi17-xrpl17" }],
+      candidates: [{ address: VALID_XRPL, chains: ["xrpl"], lastSeen: 1797950000, source: "pi17-xrpl" }],
       elite: {
         byWindow: { "30d": [xrplWallet], "90d": [xrplWallet], "180d": [xrplWallet] },
         wallets: [xrplWallet],
