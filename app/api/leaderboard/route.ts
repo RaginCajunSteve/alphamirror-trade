@@ -13,10 +13,11 @@ export async function GET(request: NextRequest) {
   const rawChain = request.nextUrl.searchParams.get("chain")?.toLowerCase() ?? null;
   const chainFilter = rawChain && WATCH_CHAINS.includes(rawChain as Chain) ? (rawChain as Chain) : null;
 
-  const bypass = request.nextUrl.searchParams.get("refresh") === "1" ||
-    /(?:^|,)s*no-caches*(?:,|$|=)/i.test(request.headers.get("cache-control") ?? "");
+  const bypass =
+    request.nextUrl.searchParams.get("refresh") === "1" ||
+    /(?:^|,)\s*no-cache\s*(?:,|$|=)/i.test(request.headers.get("cache-control") ?? "");
   const { data, status } = await getCachedLeaderboard(window, {
-    ...await getDataContext(),
+    ...(await getDataContext()),
     compute: getLeaderboardFromIndexer,
     bypass,
   });
@@ -28,7 +29,9 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(payload, {
     headers: {
       "x-leaderboard-cache": status,
-      "Cache-Control": "public, max-age=60",
+      "Cache-Control": bypass
+        ? "no-store"
+        : "public, max-age=60, s-maxage=120, stale-while-revalidate=600",
     },
   });
 }

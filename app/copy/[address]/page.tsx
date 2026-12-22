@@ -5,7 +5,7 @@ import path from "path";
 import { DeployGuide } from "@/components/DeployGuide";
 import { MirrorConfigForm } from "@/components/MirrorConfigForm";
 import { StrategyPlaybook } from "@/components/StrategyPlaybook";
-import { getWalletFromIndexer } from "@/lib/indexer/leaderboard";
+import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { formatAddress } from "@/lib/scoring";
 
 export async function generateStaticParams() {
@@ -28,13 +28,17 @@ export default async function CopyPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
-  const wallet = await getWalletFromIndexer(address);
+  const wallet = await getWalletBasicFromIndexer(address);
   if (!wallet) notFound();
 
   return (
     <div className="space-y-8">
       <div>
-        <Link href={`/wallet/${address}`} className="text-sm text-accent hover:underline">
+        <Link
+          href={`/wallet/${address}`}
+          prefetch={false}
+          className="text-sm text-accent hover:underline"
+        >
           ← Back to wallet
         </Link>
         <h1 className="mt-4 text-3xl font-bold">Copy strategy</h1>

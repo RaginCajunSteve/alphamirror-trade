@@ -4,8 +4,8 @@ import { isXrplAddress } from "@/lib/validation";
 import { fetchLogsChunked } from "./chunked-logs";
 import { getRpcClient, type RpcEnv } from "./rpc-client";
 
-const RPC_TIMEOUT_MS = 6_000;
-const MAX_LOG_CHUNKS = 50;
+const RPC_TIMEOUT_MS = 2_500;
+const MAX_LOG_CHUNKS = 15;
 
 /** Recent window sized for per-request enrichment (not full indexer scan). */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {

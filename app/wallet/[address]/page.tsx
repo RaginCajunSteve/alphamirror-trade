@@ -5,13 +5,11 @@ import path from "path";
 import { EquityCurveChart } from "@/components/EquityCurveChart";
 import { IndexerBadge } from "@/components/IndexerBadge";
 import { StrategyPlaybook } from "@/components/StrategyPlaybook";
-import { getLeaderboardFromIndexer, getWalletFromIndexer } from "@/lib/indexer/leaderboard";
+import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { formatAddress, formatPct } from "@/lib/scoring";
 import type { Window } from "@/lib/types";
 
 export async function generateStaticParams() {
-  // Pre-render known elite + some candidate wallet pages for static export (GitHub Pages)
-  // Falls back to empty (no pages) if data missing — pages will 404 at runtime if visited without params
   try {
     const dataDir = path.join(process.cwd(), "data");
     const eliteRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "leaderboard-elite.json"), "utf8"));
@@ -33,10 +31,10 @@ export default async function WalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
-  const wallet = await getWalletFromIndexer(address);
-  if (!wallet) notFound();
+  const pageData = await getWalletPageData(address);
+  if (!pageData) notFound();
 
-  const leaderboard = await getLeaderboardFromIndexer("90d");
+  const { wallet, source, enrichedAt, scoredAt } = pageData;
   const score = wallet.scores["90d"];
   const windows: Window[] = ["30d", "90d", "180d"];
 
@@ -57,10 +55,10 @@ export default async function WalletPage({
       </div>
 
       <IndexerBadge
-        source={leaderboard.source}
+        source={source}
         live={wallet.enrichment.live}
-        enrichedAt={leaderboard.enrichedAt}
-        scoredAt={leaderboard.scoredAt}
+        enrichedAt={enrichedAt}
+        scoredAt={scoredAt}
       />
 
       <EquityCurveChart points={wallet.equityCurve["90d"]} window="90d" />

@@ -23,6 +23,22 @@ body {
   min-height: 100vh;
 }
 
+a,
+button,
+[role="button"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a:active,
+button:active:not(:disabled),
+[role="button"]:active {
+  transform: scale(0.985);
+}
+
 @layer utilities {
   .text-muted {
     color: var(--muted);

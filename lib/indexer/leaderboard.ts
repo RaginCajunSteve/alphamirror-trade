@@ -1,3 +1,4 @@
+import { getDataContext } from "@/lib/data-adapter";
 import { getLeaderboard as getSeedLeaderboard, getWallet as getSeedWallet } from "@/lib/seed-data";
 import type { EliteWallet, Window } from "@/lib/types";
 import { enrichWallet, type WalletEnrichment } from "./enrich";
@@ -6,9 +7,18 @@ import {
   getStoredEliteWallet,
   getStoredEliteWallets,
 } from "./storage";
+import { getCachedWalletEnrichment } from "./wallet-cache";
 
 export interface EnrichedWallet extends EliteWallet {
   enrichment: WalletEnrichment;
+}
+
+export interface WalletPageResult {
+  wallet: EnrichedWallet;
+  source: "indexer-live" | "indexer-stub";
+  enrichedAt: string;
+  scoredAt: string | null;
+  cacheStatus: "hit" | "stale" | "miss" | "bypass";
 }
 
 export interface LeaderboardResponse {
@@ -26,8 +36,10 @@ async function resolveRankedWallets(window: Window): Promise<{
   pipeline: string[];
   scoredAt: string | null;
 }> {
-  const meta = await getLeaderboardMeta();
-  const stored = await getStoredEliteWallets(window);
+  const [meta, stored] = await Promise.all([
+    getLeaderboardMeta(),
+    getStoredEliteWallets(window),
+  ]);
 
   if (meta?.source === "indexer-live") {
     return {
@@ -65,11 +77,21 @@ async function resolveRankedWallets(window: Window): Promise<{
 export async function getLeaderboardFromIndexer(
   window: Window = "90d",
 ): Promise<LeaderboardResponse> {
-  const { wallets, source, pipeline, scoredAt } = await resolveRankedWallets(window);
+  const [{ wallets, source, pipeline, scoredAt }, dataCtx] = await Promise.all([
+    resolveRankedWallets(window),
+    getDataContext(),
+  ]);
 
   const enriched = await Promise.all(
     wallets.map(async (wallet) => {
-      const enrichment = await enrichWallet(wallet.address, wallet.chainsActive);
+      const { data: enrichment } = await getCachedWalletEnrichment(
+        wallet.address,
+        wallet.chainsActive,
+        {
+          ...dataCtx,
+          compute: enrichWallet,
+        },
+      );
       return { ...wallet, enrichment };
     }),
   );
@@ -77,20 +99,69 @@ export async function getLeaderboardFromIndexer(
   return {
     window,
     source,
-    pipeline: [...pipeline, "rpc-enrich (per-request)"],
+    pipeline: [...pipeline, "rpc-enrich (kv-swr)"],
     enrichedAt: new Date().toISOString(),
     scoredAt,
     wallets: enriched,
   };
 }
 
+/** Fast indexer lookup without live RPC enrichment (for /copy/[address] and metadata-only reads). */
+export async function getWalletBasicFromIndexer(
+  address: string,
+): Promise<EliteWallet | undefined> {
+  const stored = await getStoredEliteWallet(address);
+  return stored ?? getSeedWallet(address);
+}
+
 export async function getWalletFromIndexer(
   address: string,
 ): Promise<EnrichedWallet | undefined> {
-  const stored = await getStoredEliteWallet(address);
+  const [wallet, dataCtx] = await Promise.all([
+    getWalletBasicFromIndexer(address),
+    getDataContext(),
+  ]);
+  if (!wallet) return undefined;
+
+  const { data: enrichment } = await getCachedWalletEnrichment(
+    wallet.address,
+    wallet.chainsActive,
+    {
+      ...dataCtx,
+      compute: enrichWallet,
+    },
+  );
+  return { ...wallet, enrichment };
+}
+
+/** Single-wallet page loader: reads wallet + meta + KV-cached enrichment without re-enriching the whole leaderboard. */
+export async function getWalletPageData(
+  address: string,
+): Promise<WalletPageResult | undefined> {
+  const [stored, meta, dataCtx] = await Promise.all([
+    getStoredEliteWallet(address),
+    getLeaderboardMeta(),
+    getDataContext(),
+  ]);
   const wallet = stored ?? getSeedWallet(address);
   if (!wallet) return undefined;
 
-  const enrichment = await enrichWallet(wallet.address, wallet.chainsActive);
-  return { ...wallet, enrichment };
+  const { data: enrichment, status: cacheStatus, enrichedAt } =
+    await getCachedWalletEnrichment(wallet.address, wallet.chainsActive, {
+      ...dataCtx,
+      compute: enrichWallet,
+    });
+
+  const source: "indexer-live" | "indexer-stub" =
+    meta?.source === "indexer-live" || stored !== null
+      ? "indexer-live"
+      : "indexer-stub";
+
+  return {
+    wallet: { ...wallet, enrichment },
+    source,
+    enrichedAt,
+    scoredAt: meta?.scoredAt ?? null,
+    cacheStatus,
+  };
 }

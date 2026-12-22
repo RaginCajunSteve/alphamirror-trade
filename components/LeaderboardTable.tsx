@@ -57,6 +57,7 @@ export function LeaderboardTable({
                 <td className="px-4 py-3 font-mono">
                   <Link
                     href={`/wallet/${wallet.address}`}
+                    prefetch={false}
                     className="text-accent hover:underline"
                   >
                     {formatAddress(wallet.address)}
@@ -74,6 +75,7 @@ export function LeaderboardTable({
                 <td className="px-4 py-3">
                   <Link
                     href={`/copy/${wallet.address}`}
+                    prefetch={false}
                     className="rounded-lg border border-accent/40 px-3 py-1 text-xs text-accent hover:bg-accent/10"
                   >
                     Copy

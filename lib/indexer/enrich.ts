@@ -4,7 +4,8 @@ import { isXrplAddress } from "@/lib/validation";
 import { detectRecentSwapActivity, type SwapActivity } from "./swaps";
 import { getIndexerEnv, getRpcClient } from "./rpc-client";
 
-const RPC_TIMEOUT_MS = 6_000;
+const RPC_TIMEOUT_MS = 2_500;
+const ENRICH_MAX_MS = 3_000;
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -35,10 +36,53 @@ export interface WalletEnrichment {
   swapErrors: string[];
 }
 
-export async function enrichWallet(
+function emptyEnrichment(address: string, chains: Chain[], reason: string): WalletEnrichment {
+  return {
+    address,
+    activity: chains.map((chain) => ({
+      chain,
+      txCount: null,
+      error: chain === "xrpl" || isXrplAddress(address) ? undefined : reason,
+    })),
+    swapActivity: chains.map((chain) => ({
+      chain,
+      recentTransfers: null,
+      dexSwaps: null,
+      blocksScanned: 0,
+      error: chain === "xrpl" || isXrplAddress(address) ? undefined : reason,
+    })),
+    totalTxCount: 0,
+    recentTransferCount: 0,
+    dexSwapCount: 0,
+    live: chains.includes("xrpl") || isXrplAddress(address),
+    swapErrors: chains
+      .filter((c) => c !== "xrpl" && !isXrplAddress(address))
+      .map((c) => `${c}: ${reason}`),
+  };
+}
+
+async function computeEnrichment(
   address: string,
   chains: Chain[],
 ): Promise<WalletEnrichment> {
+  if (chains.length === 0 || (chains.every((c) => c === "xrpl") || isXrplAddress(address))) {
+    return {
+      address,
+      activity: chains.map((chain) => ({ chain, txCount: null })),
+      swapActivity: chains.map((chain) => ({
+        chain,
+        recentTransfers: null,
+        dexSwaps: null,
+        blocksScanned: 0,
+      })),
+      totalTxCount: 0,
+      recentTransferCount: 0,
+      dexSwapCount: 0,
+      live: chains.includes("xrpl") || isXrplAddress(address),
+      swapErrors: [],
+    };
+  }
+
   const env = await getIndexerEnv();
 
   const [activity, swapActivity] = await Promise.all([
@@ -96,4 +140,15 @@ export async function enrichWallet(
     live,
     swapErrors,
   };
+}
+
+export async function enrichWallet(
+  address: string,
+  chains: Chain[],
+): Promise<WalletEnrichment> {
+  try {
+    return await withTimeout(computeEnrichment(address, chains), ENRICH_MAX_MS);
+  } catch {
+    return emptyEnrichment(address, chains, "enrichment timeout");
+  }
 }
