@@ -145,6 +145,60 @@ await call(403, "DELETE", "mirrors?id=" + mine.id + "&user=" + solAddress, beare
 await call(200, "DELETE", "mirrors?id=" + mine.id, bearer);
 assert.deepEqual(await list(admin), [theirs]);
 
+// Removal: single + bulk, via JSON body, via ?ids= query, and with stripped/empty DELETE bodies.
+async function rawDelete(status, path, headers, body) {
+  const request = new Request("https://alphamirror.trade/api/" + path, { method: "DELETE", headers, body });
+  const response = await routes.mirrors.DELETE(request);
+  assert.equal(response.status, status, "DELETE " + path + " body=" + JSON.stringify(body));
+  return response;
+}
+const jsonHeaders = { ...bearer, "content-type": "application/json" };
+{
+  // single, JSON body form
+  const a = await create(bearer);
+  const res = await rawDelete(200, "mirrors", jsonHeaders, JSON.stringify({ userAddress: address, ids: [a.id] }));
+  assert.deepEqual((await res.json()).removed, [a.id]);
+
+  // single, query form, no body at all
+  const b = await create(bearer);
+  await rawDelete(200, "mirrors?ids=" + b.id + "&userAddress=" + address, bearer, undefined);
+
+  // single, query form, empty-string body with Content-Type (some mobile stacks)
+  const c = await create(bearer);
+  await rawDelete(200, "mirrors?ids=" + c.id, { ...bearer, "content-type": "application/json" }, "");
+
+  // bulk, query + body together (dashboard client sends both)
+  const d = await create(bearer);
+  const e = await create(bearer);
+  const bulk = await rawDelete(200, "mirrors?ids=" + d.id + "," + e.id + "&userAddress=" + address, jsonHeaders,
+    JSON.stringify({ userAddress: address, ids: [d.id, e.id] }));
+  assert.deepEqual((await bulk.json()).removed.sort(), [d.id, e.id].sort());
+
+  // bulk, query form with stripped body (empty string)
+  const f = await create(bearer);
+  const g = await create(bearer);
+  await rawDelete(200, "mirrors?ids=" + f.id + "," + g.id, jsonHeaders, "");
+
+  // bulk, JSON body only
+  const h = await create(bearer);
+  const i = await create(bearer);
+  await rawDelete(200, "mirrors", jsonHeaders, JSON.stringify({ userAddress: address, ids: [h.id, i.id] }));
+
+  // EVM owner check is case-insensitive: mirror stored lowercase, session checksummed.
+  const j = await create(bearer);
+  const stored = rows.get("mirrors.json");
+  rows.set("mirrors.json", stored.map(m => m.id === j.id ? { ...m, userAddress: m.userAddress.toLowerCase() } : m));
+  await rawDelete(200, "mirrors?ids=" + j.id, bearer, undefined);
+
+  // errors are explicit JSON
+  assert.deepEqual(await (await rawDelete(400, "mirrors", jsonHeaders, "")).json(), { error: "Missing or invalid mirror ids" });
+  await rawDelete(400, "mirrors", jsonHeaders, "{not json");
+  await rawDelete(404, "mirrors?ids=mirror-does-not-exist", bearer, undefined);
+  await rawDelete(403, "mirrors?ids=" + theirs.id, bearer, undefined);
+  await rawDelete(403, "mirrors?ids=" + theirs.id + "&userAddress=" + solAddress, bearer, undefined);
+  assert.deepEqual(await list(admin), [theirs]);
+}
+
 rows.set("mirror-executions.json", [address, solAddress, wrongCase].map(userAddress => ({ userAddress, platformFeeUsd: 1 })));
 await call(401, "GET", "executions");
 await call(403, "GET", "executions?user=" + address, sol.headers);

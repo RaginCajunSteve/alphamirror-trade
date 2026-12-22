@@ -43,14 +43,24 @@ async function authorizeMutation(request: Request) {
   if (session instanceof Response) return session;
 
   const params = new URL(request.url).searchParams;
-  const body = request.body ? await request.json().catch(() => null) : {};
+  // Some mobile/proxy HTTP stacks send DELETE with an empty body stream; treat blank as {}.
+  const text = await request.text().catch(() => "");
+  let body: unknown = {};
+  if (text.trim()) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return error("Invalid JSON object", 400);
   }
+  const fields = body as Record<string, unknown>;
   for (const key of ["user", "userAddress"]) {
     if (
       params.getAll(key).some((user) => !matchesSession(session, user)) ||
-      (key in body && !matchesSession(session, body[key]))
+      (Object.prototype.hasOwnProperty.call(fields, key) && !matchesSession(session, fields[key]))
     ) {
       return error("Forbidden", 403);
     }

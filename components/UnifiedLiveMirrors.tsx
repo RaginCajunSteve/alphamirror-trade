@@ -47,6 +47,7 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
   const [savingMirror, setSavingMirror] = useState(false);
   const [mirrorMsg, setMirrorMsg] = useState<string | null>(null);
   const [mirrorErr, setMirrorErr] = useState<string | null>(null);
+  const [deletingSolanaId, setDeletingSolanaId] = useState<SolanaMirror['id'] | null>(null);
 
   const fetchPendings = useCallback(async () => {
     if (!userId) return;
@@ -160,18 +161,34 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
   const handleDeleteSolanaMirror = async (mirror: SolanaMirror) => {
     setMirrorErr(null);
     setMirrorMsg(null);
+    setDeletingSolanaId(mirror.id);
     try {
       const res = await walletFetch(`/solana-mirrors?id=${encodeURIComponent(String(mirror.id))}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
-        setMirrorErr('Failed to remove Solana mirror.');
+        const text = await res.text().catch(() => '');
+        let detail = '';
+        try {
+          const data = JSON.parse(text) as { error?: unknown };
+          if (typeof data?.error === 'string') detail = data.error;
+        } catch {
+          const trimmed = text.trim();
+          if (trimmed && trimmed.length < 200 && !trimmed.startsWith('<')) detail = trimmed;
+        }
+        if (res.status === 401) detail = detail ? `${detail} — sign in with your wallet again` : 'wallet session expired, sign in again';
+        setMirrorErr(`Failed to remove Solana wallet (${res.status}${detail ? `: ${detail}` : ''}).`);
+        if (res.status === 404) await fetchSolanaMirrors();
         return;
       }
+      setSolanaMirrors((prev) => prev.filter((m) => m.id !== mirror.id));
       setMirrorMsg('Removed Solana wallet and updated Helius webhook.');
       await fetchSolanaMirrors();
-    } catch {
-      setMirrorErr('Failed to remove Solana mirror.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setMirrorErr(`Failed to remove Solana wallet (network error${message ? `: ${message}` : ''}).`);
+    } finally {
+      setDeletingSolanaId(null);
     }
   };
 
@@ -283,8 +300,8 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
             </button>
           </form>
 
-          {mirrorErr && <p className="text-xs text-red-400">{mirrorErr}</p>}
-          {mirrorMsg && <p className="text-xs text-emerald-400">{mirrorMsg}</p>}
+          {mirrorErr && <p role="alert" className="text-xs text-red-400">{mirrorErr}</p>}
+          {mirrorMsg && <p role="status" className="text-xs text-emerald-400">{mirrorMsg}</p>}
 
           {solanaMirrors.length > 0 ? (
             <div className="space-y-1.5">
@@ -310,9 +327,10 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
                     <button
                       type="button"
                       onClick={() => handleDeleteSolanaMirror(m)}
-                      className="rounded border border-red-500/40 px-2 py-0.5 text-xs text-red-400 hover:bg-red-500/10"
+                      disabled={deletingSolanaId !== null}
+                      className="rounded border border-red-500/40 px-2 py-0.5 text-xs text-red-400 hover:bg-red-500/10 disabled:opacity-50"
                     >
-                      Remove
+                      {deletingSolanaId === m.id ? 'Removing…' : 'Remove'}
                     </button>
                   </div>
                 </div>

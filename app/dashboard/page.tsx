@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ConnectSolana, WalletGate } from "@/components/WalletGate";
 import { EvmWalletPicker } from "@/components/WalletConnectButton";
 import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
@@ -136,6 +137,9 @@ function Dashboard({ address }: { address: string }) {
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [bulkBusy, setBulkBusy] = useState<"pause" | "remove" | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [pendingRemoveIds, setPendingRemoveIds] = useState<string[] | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removeNotice, setRemoveNotice] = useState<string | null>(null);
 
   const refreshDashboard = useCallback(
     async (opts?: { initial?: boolean }) => {
@@ -229,36 +233,62 @@ function Dashboard({ address }: { address: string }) {
     });
   }
 
-  function liveRemoveNote(targets: MirrorConfig[]): string {
-    const liveCount = targets.filter((m) => m.mode === "live").length;
-    if (liveCount === 0) return "";
-    return `\n\n${liveCount} live mirror${liveCount === 1 ? "" : "s"}: also revoke USDC allowance for the MirrorRouter in your wallet.`;
+  async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+    const text = await res.text().catch(() => "");
+    try {
+      const data = JSON.parse(text) as { error?: unknown };
+      if (typeof data?.error === "string" && data.error.trim()) return data.error;
+    } catch {
+      // Not JSON (e.g. plain-text "Unauthorized" from an edge worker).
+    }
+    if (res.status === 401) return "Your wallet session expired. Sign in with your wallet again, then retry.";
+    const trimmed = text.trim();
+    return trimmed && trimmed.length < 200 && !trimmed.startsWith("<")
+      ? `${fallback} (${res.status}: ${trimmed})`
+      : `${fallback} (HTTP ${res.status})`;
   }
 
-  async function removeMirrorsById(ids: string[]) {
+  // Opens the in-page confirmation (window.confirm is blocked in many mobile wallet browsers).
+  function removeMirrorsById(ids: string[]) {
+    if (!address || ids.length === 0) return;
+    setRemoveError(null);
+    setRemoveNotice(null);
+    setPendingRemoveIds(ids);
+  }
+
+  async function confirmRemove() {
+    const ids = pendingRemoveIds ?? [];
     if (!address || ids.length === 0) return;
 
-    const targets = mirrors.filter((m) => ids.includes(m.id));
-    const confirmed = window.confirm(
-      `Remove ${targets.length} mirror${targets.length === 1 ? "" : "s"} permanently?\n\n` +
-        "This deletes them from your dashboard and stops all future paper/live copies." +
-        liveRemoveNote(targets),
-    );
-    if (!confirmed) return;
-
     setBulkBusy("remove");
+    setRemoveError(null);
     try {
-      const res = await walletFetch("/api/mirrors", {
+      // Send ids in the query string as well as the JSON body: some mobile/proxy
+      // HTTP stacks strip DELETE request bodies.
+      const query = new URLSearchParams({ ids: ids.join(","), userAddress: address });
+      const res = await walletFetch(`/api/mirrors?${query.toString()}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userAddress: address, ids }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        applyRemovedMirrors(data.removed ?? ids);
+      if (!res.ok) {
+        const message = await readErrorMessage(res, "Could not remove watched wallet");
+        setRemoveError(`Remove failed: ${message}`);
+        if (res.status === 404) await refreshDashboard();
+        return;
       }
+      const data = (await res.json().catch(() => ({}))) as { removed?: string[] };
+      const removed = data.removed ?? ids;
+      applyRemovedMirrors(removed);
+      setRemoveNotice(
+        `Removed ${removed.length} watched wallet${removed.length === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setRemoveError(`Remove failed: network error${message ? ` (${message})` : ""}. Check your connection and try again.`);
     } finally {
       setBulkBusy(null);
+      setPendingRemoveIds(null);
     }
   }
 
@@ -345,6 +375,37 @@ function Dashboard({ address }: { address: string }) {
 
       <UpgradeBanner plan={plan} />
       <DisclaimerBanner compact />
+
+      {removeError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+        >
+          <span>{removeError}</span>
+          <button
+            type="button"
+            onClick={() => setRemoveError(null)}
+            className="shrink-0 text-xs text-red-300 underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {removeNotice && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3 text-sm text-accent"
+        >
+          <span>{removeNotice}</span>
+          <button
+            type="button"
+            onClick={() => setRemoveNotice(null)}
+            className="shrink-0 text-xs underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-surface p-4 text-center">
@@ -593,6 +654,100 @@ function Dashboard({ address }: { address: string }) {
       )}
 
 
+      {pendingRemoveIds &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <RemoveConfirmDialog
+            targets={mirrors.filter((m) => pendingRemoveIds.includes(m.id))}
+            busy={bulkBusy === "remove"}
+            onCancel={() => setPendingRemoveIds(null)}
+            onConfirm={() => void confirmRemove()}
+          />,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+function RemoveConfirmDialog({
+  targets,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  targets: MirrorConfig[];
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onCancel]);
+
+  const count = targets.length;
+  const liveCount = targets.filter((m) => m.mode === "live").length;
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/60 p-4 sm:items-center"
+      onClick={() => {
+        if (!busy) onCancel();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="remove-mirrors-title"
+        className="w-full max-w-md rounded-xl border border-border bg-surface p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="remove-mirrors-title" className="text-lg font-semibold">
+          Remove {count} watched wallet{count === 1 ? "" : "s"}?
+        </h2>
+        <p className="mt-2 text-sm text-muted">
+          This deletes {count === 1 ? "it" : "them"} from your dashboard and stops all future
+          paper/live copies.
+        </p>
+        {count > 0 && (
+          <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto text-sm">
+            {targets.map((m) => (
+              <li key={m.id} className="font-mono text-muted">
+                {formatAddress(m.alphaWallet)}
+                <span className="ml-2 font-sans text-xs capitalize">{m.mode}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {liveCount > 0 && (
+          <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+            {liveCount} live mirror{liveCount === 1 ? "" : "s"}: also revoke USDC allowance for the
+            MirrorRouter in your wallet.
+          </p>
+        )}
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="rounded-lg border border-border px-4 py-2 text-sm hover:border-accent/40 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={busy}
+            autoFocus
+            className="rounded-lg border border-red-500/60 bg-red-500/15 px-4 py-2 text-sm font-medium text-red-300 hover:bg-red-500/25 disabled:opacity-50"
+          >
+            {busy ? "Removing…" : `Remove${count > 1 ? ` ${count}` : ""}`}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
