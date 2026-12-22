@@ -1,7 +1,6 @@
 /**
  * Minimal Jupiter Swap v1 client (adapted)
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const JUPITER_QUOTE_API = 'https://lite-api.jup.ag/swap/v1/quote';
 const JUPITER_SWAP_API = 'https://lite-api.jup.ag/swap/v1/swap';
 
@@ -12,7 +11,7 @@ export interface JupiterQuoteParams {
   slippageBps?: number;
 }
 
-export async function getJupiterQuote(params: JupiterQuoteParams) {
+export async function getJupiterQuote(params: JupiterQuoteParams): Promise<unknown> {
   const url = new URL(JUPITER_QUOTE_API);
   url.searchParams.set('inputMint', params.inputMint);
   url.searchParams.set('outputMint', params.outputMint);
@@ -24,7 +23,14 @@ export async function getJupiterQuote(params: JupiterQuoteParams) {
   return res.json();
 }
 
-export async function buildJupiterSwapTransaction(quoteResponse: any, userPublicKey: string) {
+type JupiterSwapResponse =
+  | { swapTransaction: string; swap_transaction?: string }
+  | { swapTransaction?: string; swap_transaction: string };
+
+export async function buildJupiterSwapTransaction(
+  quoteResponse: unknown,
+  userPublicKey: string,
+): Promise<JupiterSwapResponse> {
   const res = await fetch(JUPITER_SWAP_API, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -36,5 +42,5 @@ export async function buildJupiterSwapTransaction(quoteResponse: any, userPublic
     }),
   });
   if (!res.ok) throw new Error('Failed to build Jupiter swap tx');
-  return res.json() as any;
+  return res.json();
 }

@@ -287,7 +287,7 @@ async function keeperTick(kv, env) {
   return processed;
 }
 
-export default {
+const worker = {
   async scheduled(event, env, ctx) {
     const kv = env.DATA_KV;
     if (!kv) return;
@@ -301,3 +301,4 @@ export default {
     );
   },
 };
+export default worker;

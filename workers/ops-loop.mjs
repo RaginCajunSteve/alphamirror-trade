@@ -169,7 +169,7 @@ function mergeImprovements(existing, derived) {
   return out.sort((a, b) => b.score - a.score).slice(0, 100);
 }
 
-export default {
+const worker = {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runOpsLoop(env.DATA_KV, env));
   },
@@ -196,3 +196,4 @@ export default {
     return new Response("alpha-wallet-ops-loop", { status: 200 });
   },
 };
+export default worker;

@@ -1,31 +1,31 @@
 /**
  * Solana Jupiter Live Mirror (client only) - adapted for main site
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { walletFetch } from "../wallet-auth-client";
 import { Connection, VersionedTransaction } from '@solana/web3.js';
 import { getJupiterQuote, buildJupiterSwapTransaction } from './jupiter-client';
+import type { PendingMirror, SolanaWallet } from './types';
 
 export async function getPendingSolanaMirrors(userId: string) {
   const res = await walletFetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
-  const data = await res.json();
+  const data: { pending?: PendingMirror[] } = await res.json();
   return data.pending || [];
 }
 
 export async function executeSolanaMirror(
-  pending: Record<string, any>,
-  userWallet: any,
-  userCaps: any,
+  pending: PendingMirror,
+  userWallet: SolanaWallet,
+  userCaps: unknown,
   connection: Connection
 ) {
-  const tokenIn = (pending as any).token_in || (pending as any).tokenIn;
-  const tokenOut = (pending as any).token_out || (pending as any).tokenOut;
-  const amountStr = (pending as any).amount_in || (pending as any).scaled_amount || (pending as any).amountIn || '0';
-  const alpha = (pending as any).alpha_wallet || (pending as any).alphaWallet;
+  const tokenIn = pending.token_in || pending.tokenIn;
+  const tokenOut = pending.token_out || pending.tokenOut;
+  const amountStr = pending.amount_in || pending.scaled_amount || pending.amountIn || '0';
+  const alpha = pending.alpha_wallet || pending.alphaWallet;
 
   const quote = await getJupiterQuote({
-    inputMint: tokenIn,
-    outputMint: tokenOut,
+    inputMint: tokenIn!,
+    outputMint: tokenOut!,
     amount: amountStr,
     slippageBps: 50,
   });
@@ -34,7 +34,7 @@ export async function executeSolanaMirror(
   const pubkeyStr = userWallet?.publicKey?.toBase58?.() || String(userWallet?.publicKey || '');
 
   const built = await buildJupiterSwapTransaction(quote, pubkeyStr);
-  const swapTransaction = built.swapTransaction || built.swap_transaction;
+  const swapTransaction = built.swapTransaction || built.swap_transaction!;
 
   // Browser safe
   const txBuffer = Uint8Array.from(atob(swapTransaction), (c) => c.charCodeAt(0));

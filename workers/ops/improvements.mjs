@@ -128,7 +128,7 @@ export function advancePhase(state) {
   return { ...state, phase: PHASES[idx + 1] };
 }
 
-export function autoApproveTop(items, limit = 3, _env) {
+export function autoApproveTop(items, limit = 3) {
   let approved = 0;
   return items.map((item) => {
     if (item.status !== "new" || approved >= limit) return item;

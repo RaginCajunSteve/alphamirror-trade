@@ -463,7 +463,7 @@ export async function runLeaderboardIndexer(kv, env) {
   return meta;
 }
 
-export default {
+const worker = {
   async scheduled(event, env, ctx) {
     const kv = env.DATA_KV;
     if (!kv) return;
@@ -517,3 +517,4 @@ export default {
     return new Response("alpha-wallet-indexer", { status: 200 });
   },
 };
+export default worker;

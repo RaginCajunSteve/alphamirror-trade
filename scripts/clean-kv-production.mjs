@@ -6,7 +6,7 @@
  *   node scripts/clean-kv-production.mjs
  */
 
-import { readFileSync, writeFileSync, unlinkSync } from "fs";
+import { writeFileSync, unlinkSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { spawnSync } from "child_process";

@@ -3,7 +3,7 @@
  * Requires ETHERSCAN_API_KEY in .env.local.
  */
 
-import { readFileSync, existsSync } from "fs";
+import { readFileSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { spawnSync } from "child_process";
@@ -30,7 +30,7 @@ if (!env.ETHERSCAN_API_KEY) {
 
 spawnSync("npm", ["run", "compile:router"], { cwd: ROOT, stdio: "inherit", shell: true });
 
-const artifact = JSON.parse(
+JSON.parse(
   readFileSync(path.join(ROOT, "lib/contracts/mirror-router-artifact.json"), "utf-8"),
 );
 const source = readFileSync(path.join(ROOT, "contracts/MirrorRouter.sol"), "utf-8");

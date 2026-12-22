@@ -30,6 +30,7 @@ jobs:
           node-version: 22
           cache: 'npm'
       - run: npm ci
+      - run: npm run lint
       - run: npx tsc --noEmit -p .
       - run: node workers/lowest-cost/test.mjs
       - run: node --experimental-strip-types tests/auth-and-mirrors.test.mjs

@@ -184,7 +184,6 @@ async function tick() {
   const mirrors = await readJson("mirrors.json", []);
   const routerAddress = process.env.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS;
   let walletClient;
-  let publicClient;
 
   const pk = process.env.MIRROR_KEEPER_PRIVATE_KEY;
   const mainnet = process.env.NETWORK_MODE === "mainnet";
@@ -196,7 +195,7 @@ async function tick() {
     const account = privateKeyToAccount(pk.startsWith("0x") ? pk : `0x${pk}`);
     const transport = fallback([http(rpc, { timeout: 8_000 })]);
     walletClient = createWalletClient({ account, chain: execChain, transport });
-    publicClient = createPublicClient({ chain: execChain, transport });
+    createPublicClient({ chain: execChain, transport });
   }
 
   let total = 0;

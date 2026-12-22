@@ -2,33 +2,33 @@
  * Lowest Cost BSC Client-Side Mirror (wired into main site)
  * Adapted from alphamirror-prod for alphamirror.trade Next.js
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { walletFetch } from "../wallet-auth-client";
 import { ethers } from 'ethers';
+import type { PendingMirror, WalletWindow } from './types';
 
 const PANCAKE_V2_ROUTER = '0x10ed43c718714eb63d5aa57b78b54704e256024e';
 const WBNB = '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c';
 
 export async function getPendingBscMirrors(userId: string) {
   const res = await walletFetch(`/pending-bsc?userId=${encodeURIComponent(userId)}`);
-  const data = await res.json();
+  const data: { pending?: PendingMirror[] } = await res.json();
   return data.pending || [];
 }
 
-export async function executeBscClientMirror(pending: Record<string, any>, provider: any) {
-  const signer = await (provider as any).getSigner();
-  const userAddress = await (signer as any).getAddress();
+export async function executeBscClientMirror(pending: PendingMirror, provider: ethers.BrowserProvider): Promise<string> {
+  const signer = await provider.getSigner();
+  const userAddress = await signer.getAddress();
 
   const network = await provider.getNetwork();
   if (network.chainId !== BigInt(56)) {
-    await (window as any).ethereum?.request?.({
+    await (window as WalletWindow).ethereum?.request?.({
       method: 'wallet_switchEthereumChain',
       params: [{ chainId: '0x38' }],
     });
   }
 
   const routerAddr = pending.router || PANCAKE_V2_ROUTER;
-  const router = new ethers.Contract(routerAddr, PANCAKE_ROUTER_ABI, signer as any);
+  const router = new ethers.Contract(routerAddr, PANCAKE_ROUTER_ABI, signer);
 
   const tokenIn = pending.token_in || pending.tokenIn;
   const tokenOut = pending.token_out || pending.tokenOut;

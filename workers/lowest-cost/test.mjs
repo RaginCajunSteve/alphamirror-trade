@@ -76,7 +76,7 @@ env.HELIUS_API_KEY = key;
 assert.equal(calls, 3);
 for (respond of [
   url => new Response(url, { status: 500 }),
-  url => new Response("redirect", { status: 302 }),
+  () => new Response("redirect", { status: 302 }),
   () => new Response("not json", { status: 200 }),
   url => Response.json({ result: url }),
   url => { throw new Error(url); }
@@ -121,7 +121,15 @@ async function replay() {
 await replay();
 
 // Exercise both storePending branches against SQLite without any network.
-globalThis.fetch = async (_url, options) => {
+const refreshEvents = [];
+globalThis.fetch = async (url, options) => {
+  if (url.startsWith(site)) {
+    refreshEvents.push(url);
+    await Promise.resolve();
+    refreshEvents.push("settled");
+    if (url.includes("window=90d")) throw new Error("simulated fetch failure");
+    return new Response(null, { status: 200 });
+  }
   const { method } = JSON.parse(options.body);
   const responses = {
     eth_blockNumber: "0x1000",
@@ -131,6 +139,11 @@ globalThis.fetch = async (_url, options) => {
   return Response.json({ result: responses[method] });
 };
 await worker.scheduled({}, env);
+const expectedRefresh = ["30d", "90d", "180d"].flatMap(window => [
+  `${site}/api/leaderboard?window=${window}&refresh=1`, "settled"
+]);
+assert.deepEqual(refreshEvents, expectedRefresh);
+refreshEvents.length = 0;
 assert.equal(db.prepare("SELECT count(*) AS n FROM pending_bsc_mirrors").get().n, 1);
 
 function sessionToken(sub = user, chain = "evm", exp = Math.floor(Date.now() / 1000) + 86400) {
@@ -183,6 +196,7 @@ for (const [path, chain] of [["/record-solana-mirror", "solana"], ["/mark-bsc-mi
   assert.equal(rows[0].executed_tx, chain === "solana" ? "sig" : "hash");
 }
 // Two replayed webhooks and one repeated BSC scan must be ignored without database errors.
+assert.deepEqual(refreshEvents, expectedRefresh);
 assert.equal(ignoredPending, 3);
 delete env.SESSION_SECRET;
 assert.equal((await request("/pending-mirrors", undefined, cookie)).status, 503);

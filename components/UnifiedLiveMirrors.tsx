@@ -1,24 +1,15 @@
 "use client";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { WalletGate } from "@/components/WalletGate";
 import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import React, { useEffect, useState, useCallback } from 'react';
 import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import { executeSolanaMirror } from '@/lib/lowest-cost/solana-client';
 
-interface PendingMirror {
-  id?: number;
-  chain?: 'bsc' | 'solana';
-  alpha_wallet?: string;
-  alphaWallet?: string;
-  token_in?: string;
-  token_out?: string;
-  amount_in?: string;
-  status?: string;
-}
+import type { PendingMirror, SolanaWallet, WalletWindow } from '@/lib/lowest-cost/types';
+import type { Eip1193Provider } from 'ethers';
 
-type PanelProps = { userId?: string; walletProvider?: any };
+type PanelProps = { userId?: string; walletProvider?: Eip1193Provider | SolanaWallet };
 
 export function UnifiedLiveMirrors({ userId, walletProvider }: PanelProps) {
   const connected = useWalletAddress();
@@ -39,7 +30,7 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
     if (!userId) return;
     try {
       const res = await walletFetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
-      const data = await res.json();
+      const data: { pending?: PendingMirror[] } = await res.json();
       setPendings(data.pending || []);
     } catch (e) {
       console.error('Failed to load live pending mirrors', e);
@@ -60,15 +51,15 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
     try {
       const chain = (p.chain || '').toLowerCase();
       if (chain === 'bsc' || chain === 'bnb') {
-        let prov: any = walletProvider;
-        if (!prov && (window as any).ethereum) prov = (window as any).ethereum;
+        let prov = walletProvider;
+        if (!prov && (window as WalletWindow).ethereum) prov = (window as WalletWindow).ethereum;
         if (!prov) throw new Error('Connect an EVM wallet (MetaMask) for BSC mirror');
-        const ethersMod: any = await import('ethers');
-        const provider = new ethersMod.BrowserProvider(prov);
+        const ethersMod = await import('ethers');
+        const provider = new ethersMod.BrowserProvider(prov as Eip1193Provider);
         const tx = await executeBscClientMirror(p, provider);
         alert(`BSC mirror sent: ${tx}`);
       } else {
-        const solWallet: any = walletProvider || (window as any).solana;
+        const solWallet = (walletProvider as SolanaWallet | undefined) || (window as WalletWindow).solana;
         if (!solWallet?.signTransaction) {
           alert('Connect Phantom (or Solana wallet) to mirror on Solana');
           setLoading(false);
@@ -80,9 +71,10 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         alert(`Solana mirror sent: ${sig}`);
       }
       await fetchPendings();
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      alert(`Mirror failed: ${err?.message || err}`);
+      const message = (err as { message?: unknown } | null | undefined)?.message;
+      alert(`Mirror failed: ${message || err}`);
     } finally {
       setLoading(false);
     }

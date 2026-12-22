@@ -10,7 +10,6 @@ import { fileURLToPath } from "url";
 import { spawnSync } from "child_process";
 import { runDiscoveryOnly, runLeaderboardIndexer } from "../workers/leaderboard-indexer.mjs";
 import { checkSpendApproval } from "../workers/ops/cost-policy.mjs";
-import { alchemyTransfersAvailable } from "../workers/indexer/alchemy-tokentx.mjs";
 import { indexerDataStack } from "../workers/indexer/transfer-fetch.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");

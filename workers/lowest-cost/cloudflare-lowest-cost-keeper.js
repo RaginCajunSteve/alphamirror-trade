@@ -34,7 +34,7 @@ async function getFreeBscProvider() {
         console.log(`Using BSC RPC: ${rpc}`);
         return rpc;
       }
-    } catch (e) {
+    } catch {
       console.warn(`BSC RPC failed: ${rpc}`);
     }
   }
@@ -158,14 +158,30 @@ function matchesUser(session, userId) {
     : userId === session.sub;
 }
 
+async function warmLeaderboard() {
+  for (const window of ["30d", "90d", "180d"]) {
+    try {
+      const response = await fetch(`https://alphamirror.trade/api/leaderboard?window=${window}&refresh=1`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(25_000)
+      });
+      await response.body?.cancel();
+      console.log("[Leaderboard]", window, response.status);
+    } catch {
+      console.log("[Leaderboard]", window, "failed");
+    }
+  }
+}
+
 var cloudflare_lowest_cost_keeper_default = {
-  async scheduled(event, env, ctx) {
+  async scheduled(event, env) {
     console.log("[Keeper] Cron tick");
     try {
       await runBscDetection(env);
     } catch (e) {
       console.error("BSC cron error", e);
     }
+    await warmLeaderboard();
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -267,8 +283,9 @@ async function fetchBscSwaps(rpc, alphaAddr, fromBlock) {
       const data = log.data;
       const amount0In = BigInt("0x" + data.slice(2, 66)).toString();
       const amount1In = BigInt("0x" + data.slice(66, 130)).toString();
-      const amount0Out = BigInt("0x" + data.slice(130, 194)).toString();
-      const amount1Out = BigInt("0x" + data.slice(194, 258)).toString();
+      // Validate both output words before processing the swap.
+      BigInt("0x" + data.slice(130, 194));
+      BigInt("0x" + data.slice(194, 258));
       const txHash = log.transactionHash;
       const receipt = await getTransactionReceipt(rpc, txHash);
       let tokenIn = "0xUNKNOWN", tokenOut = "0xUNKNOWN", amountIn = "0";
