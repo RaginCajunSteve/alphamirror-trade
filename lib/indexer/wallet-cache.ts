@@ -5,7 +5,6 @@ import type { WalletEnrichment } from "./enrich";
 export const WALLET_ENRICH_FRESH_MS = 10 * 60_000;
 export const WALLET_ENRICH_TTL_SECONDS = 3600;
 
-const inFlight = new Map<string, Promise<WalletEnrichment>>();
 
 type Options = {
   kv?: KvBinding | null;
@@ -54,26 +53,18 @@ export async function getCachedWalletEnrichment(
 }> {
   const key = walletEnrichCacheKey(address, chains);
 
-  function refresh() {
-    const pending = inFlight.get(key);
-    if (pending) return pending;
-
-    const task = (async () => {
-      const data = await compute(address, chains);
-      if (kv) {
-        try {
-          await kv.put(key, JSON.stringify({ cachedAt: now(), data }), {
-            expirationTtl: WALLET_ENRICH_TTL_SECONDS,
-          });
-        } catch {
-          // A failed cache write must still return the computed enrichment.
-        }
+  async function refresh() {
+    const data = await compute(address, chains);
+    if (kv) {
+      try {
+        await kv.put(key, JSON.stringify({ cachedAt: now(), data }), {
+          expirationTtl: WALLET_ENRICH_TTL_SECONDS,
+        });
+      } catch {
+        // A failed cache write must still return the computed enrichment.
       }
-      return data;
-    })().finally(() => inFlight.delete(key));
-
-    inFlight.set(key, task);
-    return task;
+    }
+    return data;
   }
 
   if (kv && !bypass) {

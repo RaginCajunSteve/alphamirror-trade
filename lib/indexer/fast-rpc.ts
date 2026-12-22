@@ -2,38 +2,85 @@ import type { Chain } from "@/lib/types";
 import { rpcUrlsFor, type RpcEnv } from "./rpc-client";
 
 /**
- * Reliable free public RPCs per chain. Every call uses a per-request AbortController
- * and cancels unread bodies so Cloudflare Workers never retain dangling I/O promises.
+ * Empirically verified free public RPCs that support wildcard eth_getLogs (without address)
+ * and 3-call JSON-RPC batches. PublicNode/Allnodes rejects wildcard eth_getLogs without an
+ * address field, so it is excluded from log-capable lists and kept only for basic RPC calls.
  */
-const EXTRA_PUBLIC_RPCS: Partial<Record<Chain, string[]>> = {
-  ethereum: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org", "https://cloudflare-eth.com"],
-  base: ["https://base-rpc.publicnode.com", "https://mainnet.base.org", "https://base.drpc.org"],
-  arbitrum: ["https://arbitrum-one-rpc.publicnode.com", "https://arb1.arbitrum.io/rpc", "https://arbitrum.drpc.org"],
-  optimism: ["https://optimism-rpc.publicnode.com", "https://mainnet.optimism.io", "https://optimism.drpc.org"],
-  bsc: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org", "https://bsc-dataseed1.defibit.io"],
-  avalanche: ["https://avalanche-c-chain-rpc.publicnode.com", "https://api.avax.network/ext/bc/C/rpc"],
-  polygon: ["https://polygon-bor-rpc.publicnode.com", "https://polygon-rpc.com"],
+const LOG_CAPABLE_RPCS: Partial<Record<Chain, string[]>> = {
+  ethereum: ["https://eth.drpc.org", "https://1rpc.io/eth"],
+  base: ["https://base.drpc.org", "https://1rpc.io/base"],
+  arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum.drpc.org", "https://1rpc.io/arb"],
+  optimism: ["https://mainnet.optimism.io", "https://optimism.drpc.org"],
+  bsc: ["https://1rpc.io/bnb", "https://bsc.drpc.org"],
+  avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://1rpc.io/avax/c", "https://avalanche.drpc.org"],
+  polygon: ["https://polygon.drpc.org", "https://1rpc.io/matic"],
   blast: ["https://blast.api.pocket.network"],
-  scroll: ["https://scroll-rpc.publicnode.com", "https://rpc.scroll.io"],
-  linea: ["https://linea-rpc.publicnode.com", "https://rpc.linea.build"],
+  scroll: ["https://rpc.scroll.io", "https://1rpc.io/scroll"],
+  linea: ["https://rpc.linea.build", "https://1rpc.io/linea"],
+  unichain: ["https://mainnet.unichain.org"],
+};
+
+const BASIC_PUBLIC_RPCS: Partial<Record<Chain, string[]>> = {
+  ethereum: ["https://eth.drpc.org", "https://ethereum-rpc.publicnode.com", "https://1rpc.io/eth"],
+  base: ["https://base.drpc.org", "https://base-rpc.publicnode.com", "https://1rpc.io/base"],
+  arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum.drpc.org", "https://arbitrum-one-rpc.publicnode.com"],
+  optimism: ["https://mainnet.optimism.io", "https://optimism.drpc.org", "https://optimism-rpc.publicnode.com"],
+  bsc: ["https://1rpc.io/bnb", "https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org"],
+  avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://1rpc.io/avax/c", "https://avalanche-c-chain-rpc.publicnode.com"],
+  polygon: ["https://polygon.drpc.org", "https://1rpc.io/matic", "https://polygon-bor-rpc.publicnode.com"],
+  blast: ["https://blast.api.pocket.network"],
+  scroll: ["https://rpc.scroll.io", "https://scroll-rpc.publicnode.com"],
+  linea: ["https://rpc.linea.build", "https://linea-rpc.publicnode.com"],
   unichain: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"],
 };
 
-// Pure primitive cache (no Promises/I/O objects) — 100% Cloudflare Workers safe
+// Pure primitive caches (no Promises/I/O objects) — 100% Cloudflare Workers safe
 const blockNumberCache = new Map<string, { block: bigint; at: number }>();
 const BLOCK_CACHE_TTL_MS = 30_000;
+const rpcRoundRobin = new Map<string, number>();
 
-export function fastRpcUrlsFor(chain: Chain, env: RpcEnv = {}): string[] {
-  const extras = EXTRA_PUBLIC_RPCS[chain] ?? [];
+function isAllnodesPublicNode(url: string): boolean {
+  return /publicnode\.com/i.test(url);
+}
+
+export function fastRpcUrlsFor(chain: Chain, env: RpcEnv = {}, forLogs = false): string[] {
+  const curated = (forLogs ? LOG_CAPABLE_RPCS[chain] : BASIC_PUBLIC_RPCS[chain]) ?? [];
   const baseUrls = rpcUrlsFor(chain, env);
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const url of [...extras, ...baseUrls]) {
+  // Prefer any user-configured dedicated RPC (non-publicnode) first, then curated healthy RPCs
+  const envCustom = baseUrls.filter((u) => u && !isAllnodesPublicNode(u) && !curated.includes(u));
+  const ordered = forLogs
+    ? [...curated, ...envCustom]
+    : [...curated, ...baseUrls];
+  for (const url of ordered) {
     if (!url || seen.has(url)) continue;
+    if (forLogs && isAllnodesPublicNode(url)) continue;
     seen.add(url);
     out.push(url);
   }
   return out;
+}
+
+function rotateUrls(chain: Chain, urls: string[]): string[] {
+  if (urls.length <= 1) return urls;
+  const idx = (rpcRoundRobin.get(chain) ?? 0) % urls.length;
+  rpcRoundRobin.set(chain, idx + 1);
+  return [...urls.slice(idx), ...urls.slice(0, idx)];
+}
+
+async function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+function parseRetryAfterMs(header: string | null, fallbackMs: number): number {
+  if (!header) return fallbackMs;
+  const secs = Number.parseFloat(header.trim());
+  if (Number.isFinite(secs) && secs >= 0) {
+    return Math.min(800, Math.max(100, Math.round(secs * 1000)));
+  }
+  return fallbackMs;
 }
 
 async function singleJsonRpc<T>(
@@ -54,8 +101,12 @@ async function singleJsonRpc<T>(
       signal: controller.signal,
     });
     if (!res.ok) {
+      const retryAfter = res.headers.get("retry-after");
       try { await res.body?.cancel(); } catch {}
-      throw new Error(`HTTP ${res.status}`);
+      const err = new Error(`HTTP ${res.status}`) as Error & { status?: number; retryAfter?: string | null };
+      err.status = res.status;
+      err.retryAfter = retryAfter;
+      throw err;
     }
     const json = (await res.json()) as { result?: T; error?: { message?: string; code?: number } };
     if (json.error) {
@@ -81,7 +132,8 @@ export async function raceJsonRpc<T>(
   env: RpcEnv = {},
   timeoutMs = 3_000,
 ): Promise<T> {
-  const urls = fastRpcUrlsFor(chain, env).slice(0, 3);
+  const forLogs = method === "eth_getLogs";
+  const urls = rotateUrls(chain, fastRpcUrlsFor(chain, env, forLogs).slice(0, 3));
   if (urls.length === 0) throw new Error("no rpc url configured");
 
   let lastErr: unknown = new Error("rpc error");
@@ -90,6 +142,10 @@ export async function raceJsonRpc<T>(
       return await singleJsonRpc<T>(url, method, params, timeoutMs);
     } catch (err) {
       lastErr = err;
+      const e = err as { status?: number; retryAfter?: string | null };
+      if (e?.status === 429) {
+        await sleepMs(parseRetryAfterMs(e.retryAfter ?? null, 250));
+      }
     }
   }
   const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
@@ -97,15 +153,17 @@ export async function raceJsonRpc<T>(
 }
 
 /**
- * Sends a JSON-RPC 2.0 batch in ONE HTTP subrequest, falling back to the next RPC URL on failure.
+ * Sends a JSON-RPC 2.0 batch in ONE HTTP subrequest, rotating across healthy log-capable
+ * RPCs and falling back to the next provider if ANY eth_getLogs item in the batch fails.
  */
 export async function batchJsonRpc(
   chain: Chain,
   calls: Array<{ method: string; params: unknown[] }>,
   env: RpcEnv = {},
-  timeoutMs = 3_500,
+  timeoutMs = 4_000,
 ): Promise<Array<{ result?: unknown; error?: string }>> {
-  const urls = fastRpcUrlsFor(chain, env).slice(0, 3);
+  const hasLogs = calls.some((c) => c.method === "eth_getLogs");
+  const urls = rotateUrls(chain, fastRpcUrlsFor(chain, env, hasLogs).slice(0, 3));
   if (urls.length === 0) throw new Error("no rpc url configured");
 
   const payload = calls.map((c, idx) => ({
@@ -116,7 +174,8 @@ export async function batchJsonRpc(
   }));
 
   let lastErr: unknown = new Error("rpc error");
-  for (const url of urls) {
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i];
     const controller = new AbortController();
     const timer = setTimeout(() => {
       try { controller.abort(new Error("rpc timeout")); } catch {}
@@ -129,7 +188,11 @@ export async function batchJsonRpc(
         signal: controller.signal,
       });
       if (!res.ok) {
+        const retryAfter = res.headers.get("retry-after");
         try { await res.body?.cancel(); } catch {}
+        if (res.status === 429 && i + 1 < urls.length) {
+          await sleepMs(parseRetryAfterMs(retryAfter, 250));
+        }
         throw new Error(`HTTP ${res.status}`);
       }
       const arr = (await res.json()) as Array<{ id?: number; result?: unknown; error?: { message?: string } }>;
@@ -143,13 +206,24 @@ export async function batchJsonRpc(
           });
         }
       }
-      // If every single call in the batch failed (e.g. provider doesn't support getLogs), try next RPC
-      const anyOk = calls.some((_, idx) => byId.get(idx + 1)?.result !== undefined);
-      if (!anyOk) {
-        const firstErr = byId.get(1)?.error || "batch failed";
-        throw new Error(firstErr);
+      const results = calls.map((_, idx) => byId.get(idx + 1) ?? { error: "missing batch item" });
+
+      // If any eth_getLogs call returned an error (e.g. Allnodes address restriction,
+      // 429 rate-limit, or block range cap), fall back to the next provider.
+      const logError = calls.findIndex((c, idx) => c.method === "eth_getLogs" && results[idx]?.error);
+      if (logError !== -1) {
+        const errMsg = results[logError]?.error || "getLogs failed";
+        if (/limit|429|rate/i.test(errMsg) && i + 1 < urls.length) {
+          await sleepMs(250);
+        }
+        throw new Error(errMsg);
       }
-      return calls.map((_, idx) => byId.get(idx + 1) ?? { error: "missing batch item" });
+
+      const anyOk = results.some((r) => r.result !== undefined);
+      if (!anyOk) {
+        throw new Error(results[0]?.error || "batch failed");
+      }
+      return results;
     } catch (err) {
       lastErr = err;
     } finally {
@@ -219,8 +293,8 @@ export async function fastGetLogs(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (attempt < 1 && span > BigInt(200) && /range|limit|too many|exceed|timeout|1000|500|block/i.test(msg)) {
-        span = BigInt(200);
+      if (attempt < 1 && span > BigInt(45) && /range|limit|too many|exceed|timeout|1000|500|100|50|block/i.test(msg)) {
+        span = BigInt(45);
         start = toBlock > span ? toBlock - span : BigInt(0);
         continue;
       }

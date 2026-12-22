@@ -10,22 +10,26 @@ import {
 import type { SwapActivity } from "./swaps";
 import { getIndexerEnv } from "./rpc-client";
 
-const ENRICH_MAX_MS = 6_000;
+const ENRICH_MAX_MS = 8_000;
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
+/**
+ * 45-block lookback fits 1rpc.io's 50-block cap, dRPC's 3-call free batch cap,
+ * and Avalanche's 100-block total-batch cap (2 eth_getLogs * 45 = 90 <= 100).
+ */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(500),
-  base: BigInt(500),
-  arbitrum: BigInt(1_500),
-  polygon: BigInt(500),
-  unichain: BigInt(500),
-  linea: BigInt(500),
-  blast: BigInt(500),
-  optimism: BigInt(500),
-  bsc: BigInt(500),
-  avalanche: BigInt(500),
-  scroll: BigInt(500),
+  ethereum: BigInt(45),
+  base: BigInt(45),
+  arbitrum: BigInt(45),
+  polygon: BigInt(45),
+  unichain: BigInt(45),
+  linea: BigInt(45),
+  blast: BigInt(45),
+  optimism: BigInt(45),
+  bsc: BigInt(45),
+  avalanche: BigInt(45),
+  scroll: BigInt(45),
   xrpl: BigInt(0),
   solana: BigInt(0),
 };
@@ -140,31 +144,31 @@ async function computeEnrichment(
       }
       try {
         const latest = await getCachedBlockNumber(chain, env, 2_500);
-        const lookback = LOOKBACK_BLOCKS[chain] ?? BigInt(500);
-        const fromBlock = latest > lookback ? latest - lookback : BigInt(0);
+        // Step back 2 blocks so load-balanced RPC nodes never reject toBlock > head
+        const toBlock = latest > BigInt(2) ? latest - BigInt(2) : latest;
+        const lookback = LOOKBACK_BLOCKS[chain] ?? BigInt(45);
+        const fromBlock = toBlock > lookback ? toBlock - lookback : BigInt(0);
         const fromHex = toHexBlock(fromBlock);
-        const toHex = toHexBlock(latest);
+        const toHex = toHexBlock(toBlock);
 
-        // Single batched JSON-RPC HTTP request per (wallet, chain): 1 subrequest!
-        const [txRes, transferRes, swapRecipientRes, swapSenderRes] = await batchJsonRpc(
+        // Single 3-call JSON-RPC batch per (wallet, chain): fits dRPC 3-call limit,
+        // 1rpc.io 50-block limit, and Avalanche 100-block total-batch limit.
+        const [txRes, transferRes, swapRecipientRes] = await batchJsonRpc(
           chain,
           [
             { method: "eth_getTransactionCount", params: [address, "latest"] },
             { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [TRANSFER_TOPIC, padded] }] },
             { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [UNISWAP_V3_SWAP_TOPIC, null, padded] }] },
-            { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [UNISWAP_V3_SWAP_TOPIC, padded] }] },
           ],
           env,
-          4_000,
+          4_500,
         );
 
         const txCount = typeof txRes?.result === "string" ? Number(BigInt(txRes.result)) : null;
         const transfers = Array.isArray(transferRes?.result) ? (transferRes.result as RawRpcLog[]) : null;
-        const swapsRec = Array.isArray(swapRecipientRes?.result) ? (swapRecipientRes.result as RawRpcLog[]) : [];
-        const swapsSend = Array.isArray(swapSenderRes?.result) ? (swapSenderRes.result as RawRpcLog[]) : [];
-        const swapsOk = Array.isArray(swapRecipientRes?.result) || Array.isArray(swapSenderRes?.result);
-        const dexSwaps = swapsOk ? dedupeLogs([...swapsRec, ...swapsSend]).length : null;
-        const swapErr = !transfers && !swapsOk
+        const swapsRec = Array.isArray(swapRecipientRes?.result) ? (swapRecipientRes.result as RawRpcLog[]) : null;
+        const dexSwaps = swapsRec ? dedupeLogs(swapsRec).length : null;
+        const swapErr = !transfers && swapsRec === null
           ? (transferRes?.error || swapRecipientRes?.error || "getLogs failed")
           : undefined;
 
@@ -174,7 +178,7 @@ async function computeEnrichment(
             chain,
             recentTransfers: transfers ? transfers.length : null,
             dexSwaps,
-            blocksScanned: Number(latest - fromBlock),
+            blocksScanned: Number(toBlock - fromBlock),
             error: swapErr,
           } as SwapActivity,
         };
