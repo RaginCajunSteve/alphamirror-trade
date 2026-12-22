@@ -55,10 +55,12 @@ export async function discoverFromRoutersRpc(env, perRouter = 60, chains = RPC_P
     const client = getRpcClient(chain, env);
     if (!client) continue;
 
+    env.indexerBudget?.noteCall();
     let latest;
     try {
       latest = await client.getBlockNumber();
     } catch (err) {
+      if (env.indexerBudget?.noteError(err)) throw err;
       console.warn(`rpc-discover ${chain} blockNumber: ${err.message}`);
       continue;
     }
@@ -76,6 +78,7 @@ export async function discoverFromRoutersRpc(env, perRouter = 60, chains = RPC_P
       if (found.size >= target) break;
       console.log(`rpc-discover ${chain} router ${routerAddr.slice(0, 10)}… (${found.size}/${target})`);
 
+      env.indexerBudget?.noteCall();
       await fetchLogsChunked(
         client,
         { event: transferEvent, args: { to: routerAddr } },
@@ -83,6 +86,7 @@ export async function discoverFromRoutersRpc(env, perRouter = 60, chains = RPC_P
         latest,
         chain,
         {
+          onError: env.indexerBudget?.noteError,
           maxChunks: discoveryMaxChunks(chain, env),
           onChunk: async (logs) => {
             for (const log of logs) {

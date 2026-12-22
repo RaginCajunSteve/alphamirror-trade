@@ -29,6 +29,7 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
   for (const router of routers) {
     if (found.size >= target) break;
     const routerAddr = getAddress(router);
+    env.indexerBudget?.noteCall();
     try {
       const inbound = await alchemyAssetTransfers(baseUrl, {
         fromBlock: "0x0",
@@ -56,6 +57,7 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
         if (found.size >= target) break;
       }
     } catch (err) {
+      if (env.indexerBudget?.noteError(err)) throw err;
       console.warn(`alchemy-discover ${chain} ${routerAddr.slice(0, 10)}: ${err.message}`);
     }
     await new Promise((r) => setTimeout(r, 80));

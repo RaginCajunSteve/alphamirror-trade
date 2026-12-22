@@ -31,6 +31,7 @@ async function discoverFromRoutersEtherscan(env, perRouter = 40) {
   for (const chain of ETHERSCAN_DISCOVERY_CHAINS) {
     if (!etherscanAvailable(env, chain)) continue;
     for (const router of DISCOVERY_ROUTERS[chain] ?? []) {
+      env.indexerBudget?.noteCall();
       try {
         const txs = await etherscanGetAccountTxs(env, chain, router, 100);
         const routerLower = router.toLowerCase();
@@ -45,6 +46,7 @@ async function discoverFromRoutersEtherscan(env, perRouter = 40) {
           if (found.size >= perRouter * 4) break;
         }
       } catch (err) {
+        if (env.indexerBudget?.noteError(err)) throw err;
         console.warn(`etherscan-discover ${chain} ${router.slice(0, 10)}: ${err.message}`);
       }
     }
@@ -90,6 +92,7 @@ export async function expandViaCounterparties(env, seeds, limit = 120) {
   for (const seed of seeds.slice(0, 20)) {
     for (const chain of seed.chains ?? WATCH_CHAINS) {
       let txs = [];
+      env.indexerBudget?.noteCall();
       try {
         const result = await getWalletTokenTransfers(env, chain, seed.address, {
           maxTokenTxPages: 1,
@@ -117,6 +120,7 @@ export async function expandViaCounterparties(env, seeds, limit = 120) {
           if (found.size >= limit) break;
         }
       } catch (err) {
+        if (env.indexerBudget?.noteError(err)) throw err;
         console.warn(`expand ${chain} ${seed.address.slice(0, 10)}: ${err.message}`);
       }
       if (found.size >= limit) break;
@@ -136,7 +140,7 @@ export function mergeCandidates(...lists) {
   const map = new Map();
   for (const list of lists) {
     for (const row of list) {
-      const key = row.address.toLowerCase();
+      const key = isValidWallet(row.address) ? row.address.toLowerCase() : row.address;
       const prev = map.get(key);
       if (!prev) {
         map.set(key, {

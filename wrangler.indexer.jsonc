@@ -17,7 +17,10 @@
   "vars": {
     "OPS_COST_BASELINE_LOCKED": "1",
     "OPS_OWNER_EMAIL": "steven.comeau@lightningcomms.net",
-    "INDEXER_SCORE_ONLY": "1",
+    "OPS_SPEND_APPROVED": "indexer-full,indexer-discovery",
+    "INDEXER_SCORE_ONLY": "0",
+    "FREE_TIER_SUBREQUEST_LIMIT": "450",
+    "FREE_TIER_DAILY_CALL_CAP": "1500",
     "INDEXER_WATCH_CHAINS": "ethereum,arbitrum,polygon,unichain,linea,blast",
     "RPC_URL_ETHEREUM": "https://ethereum.publicnode.com",
     "RPC_URL_BASE": "https://base-rpc.publicnode.com",

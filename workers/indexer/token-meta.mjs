@@ -60,7 +60,8 @@ export async function resolveTokenMeta(chainKey, contractAddress, env = {}) {
     const meta = { symbol: String(symbol), decimals: Number(decimals) };
     metaCache.set(key, meta);
     return meta;
-  } catch {
+  } catch (err) {
+    if (env.indexerBudget?.noteError(err)) throw err;
     const fallback = { symbol: "ERC20", decimals: 18 };
     metaCache.set(key, fallback);
     return fallback;

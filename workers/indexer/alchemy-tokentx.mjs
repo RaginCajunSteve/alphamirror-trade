@@ -52,6 +52,7 @@ export async function alchemyChainReady(env, chainKey) {
     readyCache.set(chainKey, true);
     return true;
   } catch (err) {
+    if (env.indexerBudget?.noteError(err)) throw err;
     const disabled = /not enabled/i.test(err.message ?? "");
     readyCache.set(chainKey, !disabled);
     return !disabled;
@@ -78,6 +79,7 @@ export async function alchemyAssetTransfers(baseUrl, params) {
     }),
     signal: AbortSignal.timeout(15_000),
   });
+  if (res.status === 402 || res.status === 429) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
   if (body.error) throw new Error(body.error.message ?? "alchemy_getAssetTransfers failed");
   return body.result?.transfers ?? [];

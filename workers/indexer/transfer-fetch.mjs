@@ -31,6 +31,7 @@ export async function getWalletTokenTransfers(env, chain, address, limits = {}) 
       );
       if (rows.length) return { rows, source: "alchemy" };
     } catch (err) {
+      if (env.indexerBudget?.noteError(err)) throw err;
       console.warn(`alchemy ${chain} ${address.slice(0, 10)}: ${err.message}`);
     }
   }
@@ -51,6 +52,7 @@ export async function getWalletTokenTransfers(env, chain, address, limits = {}) 
           await new Promise((r) => setTimeout(r, limits.etherscanPageDelayMs));
         }
       } catch (err) {
+        if (env.indexerBudget?.noteError(err)) throw err;
         console.warn(`tokentx ${chain} ${address.slice(0, 10)} p${page}: ${err.message}`);
         break;
       }

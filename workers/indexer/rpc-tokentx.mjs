@@ -46,6 +46,7 @@ async function fetchDirectionalLogs(
   direction,
   chainKey,
   maxChunks,
+  onError,
 ) {
   const args = direction === "out" ? { from: address } : { to: address };
   return fetchLogsChunked(
@@ -54,7 +55,7 @@ async function fetchDirectionalLogs(
     fromBlock,
     toBlock,
     chainKey,
-    { maxChunks },
+    { maxChunks, onError },
   );
 }
 
@@ -67,6 +68,7 @@ export async function rpcGetTokenTransfers(chainKey, address, limit = 200, env =
   try {
     latest = await client.getBlockNumber();
   } catch (err) {
+    if (env.indexerBudget?.noteError(err)) throw err;
     console.warn(`blockNumber ${chainKey}: ${err.message}`);
     return [];
   }
@@ -84,6 +86,7 @@ export async function rpcGetTokenTransfers(chainKey, address, limit = 200, env =
     "out",
     chainKey,
     maxChunks,
+    env.indexerBudget?.noteError,
   );
   const inbound = await fetchDirectionalLogs(
     client,
@@ -93,6 +96,7 @@ export async function rpcGetTokenTransfers(chainKey, address, limit = 200, env =
     "in",
     chainKey,
     maxChunks,
+    env.indexerBudget?.noteError,
   );
 
   const rows = [...outbound, ...inbound]

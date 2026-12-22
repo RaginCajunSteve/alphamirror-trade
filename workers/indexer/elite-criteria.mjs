@@ -202,6 +202,10 @@ export function selectTopWithQuotas(
   }));
 }
 
+function candidateKey({ address }) {
+  return address.startsWith("0x") ? address.toLowerCase() : address;
+}
+
 /**
  * Stratified candidate pool — proportional chain shares, then lastSeen backfill.
  */
@@ -214,7 +218,7 @@ export function sampleDiverseCandidates(
 
   const seen = new Set();
   const picked = [];
-  const byChain = {};
+  const byChain = Object.create(null);
 
   for (const candidate of candidates) {
     const chains = candidate.chains?.length ? candidate.chains : [EXECUTION_CHAIN];
@@ -248,7 +252,7 @@ export function sampleDiverseCandidates(
     let count = 0;
     for (const candidate of bucket) {
       if (count >= allocations[chain]) break;
-      const key = candidate.address.toLowerCase();
+      const key = candidateKey(candidate);
       if (seen.has(key)) continue;
       seen.add(key);
       picked.push(candidate);
@@ -258,11 +262,11 @@ export function sampleDiverseCandidates(
 
   const remainder = [...candidates]
     .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
-    .filter((c) => !seen.has(c.address.toLowerCase()));
+    .filter((c) => !seen.has(candidateKey(c)));
 
   for (const candidate of remainder) {
     if (picked.length >= maxCandidates) break;
-    seen.add(candidate.address.toLowerCase());
+    seen.add(candidateKey(candidate));
     picked.push(candidate);
   }
 

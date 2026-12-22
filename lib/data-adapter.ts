@@ -37,6 +37,7 @@ export async function writeDataJson<T>(filename: string, data: T): Promise<void>
 export type KvBinding = {
   get(key: string, type: "json"): Promise<unknown>;
   put(key: string, value: string, options?: { expirationTtl: number }): Promise<void>;
+  delete?(key: string): Promise<void>;
 };
 
 export async function getDataContext() {

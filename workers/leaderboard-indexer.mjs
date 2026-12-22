@@ -1,5 +1,5 @@
 /**
- * Daily leaderboard indexer — discovers wallets, scores risk-adj ROI, stores elite rankings in KV.
+ * Scheduled leaderboard indexer — discovers wallets, scores risk-adj ROI, stores elite rankings in KV.
  * Deploy: npm run deploy:indexer
  * Full local run (host): npm run indexer:run:remote
  */
@@ -46,14 +46,53 @@ import {
 import {
   envWithKvApprovals,
   getKvApprovedCategories,
-  reportCostBarrier,
 } from "./ops/cost-approvals.mjs";
 
+import {
+  KV_FAILOVER_STATE,
+  isPaywallError,
+  normalizeRunnerState,
+  recordCloudflareSuccess,
+  shouldCloudflareSkip,
+  tripToPi17,
+} from "../lib/indexer/shared/failover-state.mjs";
+
 const DEFAULT_WATCH_CHAINS = WATCH_CHAINS;
-/** Sunday 00:00 UTC (six-hourly cron) — refresh Base candidates via RPC router crawl. */
-function isWeeklyDiscoverySlot() {
-  const now = new Date();
-  return now.getUTCDay() === 0 && now.getUTCHours() === 0;
+
+function createPaywallBudget(env, state, now) {
+  const runLimit = Number(env.FREE_TIER_SUBREQUEST_LIMIT ?? 450);
+  const dailyCap = Number(env.FREE_TIER_DAILY_CALL_CAP ?? 1500);
+  const dailyCalls = normalizeRunnerState(state, now).dailyCalls;
+  let runCalls = 0;
+  let reason = dailyCalls.count >= dailyCap ? "daily-call-cap"
+    : runLimit <= 0 ? "subrequest-limit" : null;
+
+  function noteError(err, status = err?.status) {
+    if (!isPaywallError(err, status)) return false;
+    // Provider exceptions can contain request URLs and credentials. Store only categories.
+    const message = String(err?.message ?? err);
+    const transient = /429|rate.?limit|too many requests/i.test(message) || status === 429;
+    const persistent = /402|daily|quota|cap|subrequest|budget|monthly|paywall/i.test(message) || status === 402;
+    reason ??= transient && !persistent ? "rate-limit-429"
+      : status === 402 || /402|payment required/i.test(message) ? "payment-required-402"
+      : /quota/i.test(message) ? "quota" : "paywall";
+    return true;
+  }
+
+  return {
+    get runCalls() { return runCalls; },
+    dailyCalls,
+    noteCall(n = 1) {
+      if (reason) throw new Error(reason);
+      runCalls += n;
+      dailyCalls.count += n;
+      if (dailyCalls.count >= dailyCap) reason = "daily-call-cap";
+      else if (runCalls >= runLimit) reason = "subrequest-limit";
+    },
+    noteError,
+    isTripped: () => Boolean(reason),
+    tripReason: () => reason,
+  };
 }
 
 function watchChains(env) {
@@ -195,7 +234,7 @@ function buildEliteByWindow(scoredWallets) {
   };
 }
 
-async function scoreCandidate(candidate, env, limits) {
+async function scoreCandidate(candidate, env, limits, budget) {
   const allowed = watchChains(env);
   const chains = candidate.chains?.length
     ? candidate.chains.filter((c) => allowed.includes(c))
@@ -205,6 +244,10 @@ async function scoreCandidate(candidate, env, limits) {
   try {
     transfers = await fetchWalletTransfers(env, candidate.address, chains, limits);
   } catch (err) {
+    if (isPaywallError(err)) {
+      budget?.noteError(err);
+      return { status: "paywall", reason: err.message };
+    }
     console.warn(`score ${candidate.address.slice(0, 10)}: ${err.message}`);
     return { status: "skipped", reason: "fetch-error" };
   }
@@ -250,16 +293,22 @@ async function scoreCandidate(candidate, env, limits) {
   };
 }
 
-async function scoreCandidatesPool(candidates, env, limits) {
+async function scoreCandidatesPool(candidates, env, limits, budget) {
   const scoredWallets = [];
   let skipped = 0;
   let scored = 0;
+  let paywallReason = null;
   const queue = [...candidates];
   const workers = Array.from({ length: limits.concurrency }, async () => {
-    while (queue.length) {
+    while (queue.length && !paywallReason && !budget?.isTripped()) {
       const candidate = queue.shift();
       if (!candidate) break;
-      const result = await scoreCandidate(candidate, env, limits);
+      budget?.noteCall();
+      const result = await scoreCandidate(candidate, env, limits, budget);
+      if (result.status === "paywall") {
+        paywallReason = result.reason;
+        break;
+      }
       if (result.status === "scored") {
         scoredWallets.push(result.wallet);
         scored++;
@@ -269,7 +318,7 @@ async function scoreCandidatesPool(candidates, env, limits) {
     }
   });
   await Promise.all(workers);
-  return { scoredWallets, scored, skipped };
+  return { scoredWallets, scored, skipped, paywallReason };
 }
 
 /** Weekly Base RPC router crawl — refreshes candidates without full hunt/score. */
@@ -314,14 +363,41 @@ export async function runDiscoveryOnly(kv, env) {
   };
 }
 
-export async function runLeaderboardIndexer(kv, env) {
-  const startedAt = new Date().toISOString();
+export async function runLeaderboardIndexer(kv, env, options = {}) {
+  if (!kv) throw new Error("DATA_KV binding required");
+  const now = options.now ?? new Date();
+  const state = normalizeRunnerState(await kvGet(kv, KV_FAILOVER_STATE, null), now);
+  if (options.bypassCooldown !== true && shouldCloudflareSkip(state, now).skip) {
+    console.log("leaderboard-indexer cooldown until", state.switchBackAt);
+    return { skipped: true, activeRunner: "pi17", switchBackAt: state.switchBackAt, reason: state.reason };
+  }
+
+  const budget = createPaywallBudget(env, state, now);
+  async function failover() {
+    const reason = budget.tripReason();
+    const next = tripToPi17({ ...state, dailyCalls: budget.dailyCalls }, reason, now);
+    await kvPut(kv, KV_FAILOVER_STATE, next);
+    return { tripped: true, activeRunner: "pi17", reason, switchBackAt: next.switchBackAt };
+  }
+  if (budget.isTripped()) return { skipped: true, ...await failover() };
+
+  let meta;
+  try {
+    meta = await indexLeaderboard(kv, { ...env, indexerBudget: budget }, budget, now.toISOString());
+  } catch (err) {
+    if (!budget.isTripped() && !budget.noteError(err)) throw err;
+  }
+  if (budget.isTripped()) return failover();
+  await kvPut(kv, KV_FAILOVER_STATE, recordCloudflareSuccess(state, budget.runCalls, now));
+  return meta;
+}
+
+async function indexLeaderboard(kv, env, budget, startedAt) {
   const limits = await indexerLimits(env);
   enforceCostPolicy(env, {
     hunt: limits.hunt,
     scoreOnly: limits.scoreOnly,
   });
-  if (!kv) throw new Error("DATA_KV binding required");
   const dataStack = indexerDataStack(env);
   console.log(`indexer data-stack: ${JSON.stringify(dataStack)}`);
 
@@ -391,7 +467,9 @@ export async function runLeaderboardIndexer(kv, env) {
     );
   }
 
-  const { scoredWallets, scored, skipped } = await scoreCandidatesPool(candidates, env, limits);
+  const { scoredWallets, scored, skipped, paywallReason } =
+    await scoreCandidatesPool(candidates, env, limits, budget);
+  if (paywallReason || budget.isTripped()) return null;
   const { byWindow, union } = buildEliteByWindow(scoredWallets);
 
   const eliteCount = union.length;
@@ -469,43 +547,28 @@ const worker = {
     if (!kv) return;
     const kvApproved = await getKvApprovedCategories(kv);
     const costEnv = envWithKvApprovals(env, kvApproved);
-    const discoveryApproved = isSpendApproved("indexer-discovery", costEnv);
-    const discoverOnly =
-      (isWeeklyDiscoverySlot() && discoveryApproved) ||
-      ((env.INDEXER_DISCOVER_ONLY === "1" || env.INDEXER_DISCOVER_ONLY === "true") &&
-        discoveryApproved);
-    if (isWeeklyDiscoverySlot() && !discoveryApproved) {
-      console.log(
-        "cost-policy: skipping weekly discovery — approval email sent to owner if not already queued",
-      );
-      await reportCostBarrier(kv, {
-        category: "indexer-discovery",
-        summary:
-          "Weekly candidate discovery was skipped to stay within the ~$2–10/mo spend baseline. Approving unlocks router crawls that refresh the leaderboard candidate pool.",
-        source: "indexer-cron:weekly-discovery",
-      });
-    }
-    const job = discoverOnly
-      ? runDiscoveryOnly(kv, costEnv)
-      : runLeaderboardIndexer(kv, costEnv);
     ctx.waitUntil(
-      job.catch((err) => {
-        console.error(
-          `${discoverOnly ? "discovery-only" : "leaderboard-indexer"} failed:`,
-          err.message,
-        );
-      }),
+      runLeaderboardIndexer(kv, costEnv).then((result) => {
+        if (result.skipped || result.tripped) {
+          console.log("leaderboard-indexer", result.tripped ? "tripped" : "skipped",
+            result.reason, result.switchBackAt);
+        }
+      }).catch((err) => console.error("leaderboard-indexer failed:", err.message)),
     );
   },
 
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/run" && request.method === "POST") {
+    const readState = url.pathname === "/state" && request.method === "GET";
+    if (readState || (url.pathname === "/run" && request.method === "POST")) {
       const token = request.headers.get("x-indexer-token");
       if (!env.INDEXER_RUN_TOKEN || token !== env.INDEXER_RUN_TOKEN) {
         return new Response("Unauthorized", { status: 401 });
       }
       try {
+        if (readState) {
+          return Response.json(normalizeRunnerState(await kvGet(env.DATA_KV, KV_FAILOVER_STATE, null)));
+        }
         const kvApproved = await getKvApprovedCategories(env.DATA_KV);
         const costEnv = envWithKvApprovals(env, kvApproved);
         const meta = await runLeaderboardIndexer(env.DATA_KV, costEnv);

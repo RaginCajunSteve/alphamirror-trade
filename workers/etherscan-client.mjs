@@ -44,11 +44,14 @@ async function etherscanRequest(env, chainKey, params, attempt = 0) {
   const res = await fetch(url.toString(), {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+  if (env.indexerBudget && (res.status === 402 || res.status === 429)) {
+    throw new Error(`HTTP ${res.status}`);
+  }
   const body = await res.json();
 
   if (body.status === "0" && body.message === "NOTOK") {
     const msg = typeof body.result === "string" ? body.result : body.message;
-    if (attempt < 3 && /rate limit/i.test(msg ?? "")) {
+    if (!env.indexerBudget && attempt < 3 && /rate limit/i.test(msg ?? "")) {
       await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
       return etherscanRequest(env, chainKey, params, attempt + 1);
     }
