@@ -7,13 +7,17 @@ import {
   recordPi17Success,
   shouldPi17TakeOver,
 } from "@/lib/indexer/shared/failover-state.mjs";
-import type { LeaderboardMeta } from "@/lib/indexer/storage";
+import type { LeaderboardEliteStore, LeaderboardMeta } from "@/lib/indexer/storage";
+import type { EliteWallet, Window } from "@/lib/types";
+import { EVM_ADDRESS_RE, SOLANA_ADDRESS_RE, XRPL_ADDRESS_RE } from "@/lib/validation";
 import { isOpsAdmin } from "@/lib/wallet-auth";
 
-const evm = /^0x[0-9a-fA-F]{40}$/;
-const solana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const candidateSchema = z.object({
-  address: z.union([z.string().regex(evm), z.string().regex(solana)]),
+  address: z.union([
+    z.string().regex(EVM_ADDRESS_RE),
+    z.string().regex(SOLANA_ADDRESS_RE),
+    z.string().regex(XRPL_ADDRESS_RE),
+  ]),
   chains: z.array(z.string().trim().min(1)).min(1).max(10),
   lastSeen: z.number().optional(),
   source: z.string().optional(),
@@ -28,15 +32,20 @@ const payloadSchema = z.object({
     byWindow: z.object({ "30d": walletList, "90d": walletList, "180d": walletList }),
     wallets: walletList,
   }).optional(),
-  mode: z.enum(["discovery", "full", "smoke"]).default("discovery"),
+  mergeElite: z.boolean().optional(),
+  mode: z.enum(["discovery", "full", "smoke", "xrpl"]).default("discovery"),
   reason: z.string().max(240).optional(),
   stats: z.record(z.string(), z.unknown()).optional(),
 });
 
+function normalizeAddressKey(address: string): string {
+  return EVM_ADDRESS_RE.test(address) ? address.toLowerCase() : address;
+}
+
 function mergeCandidates(existing: Candidate[], incoming: Candidate[]) {
   const rows = new Map<string, Candidate>();
   function merge(row: Candidate) {
-    const address = evm.test(row.address) ? row.address.toLowerCase() : row.address;
+    const address = normalizeAddressKey(row.address);
     const previous = rows.get(address);
     rows.set(address, {
       ...previous,
@@ -56,16 +65,32 @@ function mergeCandidates(existing: Candidate[], incoming: Candidate[]) {
   return { merged, candidatesAdded };
 }
 
+function mergeEliteList(existing: EliteWallet[], incoming: EliteWallet[], maxItems = 40): EliteWallet[] {
+  const map = new Map<string, EliteWallet>();
+  for (const w of existing) {
+    if (w && typeof w.address === "string") {
+      map.set(normalizeAddressKey(w.address), w);
+    }
+  }
+  for (const w of incoming) {
+    if (w && typeof w.address === "string") {
+      map.set(normalizeAddressKey(w.address), w);
+    }
+  }
+  return [...map.values()].slice(0, maxItems);
+}
+
 async function readState() {
   return normalizeRunnerState(await readDataJson(KV_FAILOVER_STATE, null));
 }
 
 async function readLeaderboard() {
-  const [meta, candidates] = await Promise.all([
+  const [meta, candidates, elite] = await Promise.all([
     readDataJson<LeaderboardMeta | null>(LEADERBOARD_KV_KEYS.meta, null),
     readDataJson<Candidate[]>(LEADERBOARD_KV_KEYS.candidates, []),
+    readDataJson<LeaderboardEliteStore | null>(LEADERBOARD_KV_KEYS.elite, null),
   ]);
-  return { meta, candidates: Array.isArray(candidates) ? candidates : [] };
+  return { meta, candidates: Array.isArray(candidates) ? candidates : [], elite };
 }
 
 export async function GET(request: Request) {
@@ -94,8 +119,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid payload", issues: parsed.error.issues }, { status: 400 });
   }
 
-  const { candidates = [], elite, mode } = parsed.data;
-  const { meta, candidates: existing } = await readLeaderboard();
+  const { candidates = [], elite, mergeElite, mode } = parsed.data;
+  const { meta, candidates: existing, elite: existingElite } = await readLeaderboard();
   const { merged, candidatesAdded } = candidates.length
     ? mergeCandidates(existing, candidates)
     : { merged: existing, candidatesAdded: 0 };
@@ -104,16 +129,38 @@ export async function POST(request: Request) {
   }
   if (elite) {
     const scoredAt = elite.scoredAt ?? new Date().toISOString();
-    await writeDataJson(LEADERBOARD_KV_KEYS.elite, { ...elite, scoredAt });
+    const shouldMerge = Boolean(mergeElite) || mode === "xrpl";
+    const windows: Window[] = ["30d", "90d", "180d"];
+    const nextByWindow: Record<Window, EliteWallet[]> = {
+      "30d": [],
+      "90d": [],
+      "180d": [],
+    };
+    for (const w of windows) {
+      const inc = (elite.byWindow[w] ?? []) as EliteWallet[];
+      nextByWindow[w] = shouldMerge && existingElite?.byWindow?.[w]
+        ? mergeEliteList(existingElite.byWindow[w], inc, 40)
+        : inc;
+    }
+    const incWallets = (elite.wallets ?? []) as EliteWallet[];
+    const nextWallets = shouldMerge && existingElite?.wallets
+      ? mergeEliteList(existingElite.wallets, incWallets, 80)
+      : incWallets;
+
+    await writeDataJson(LEADERBOARD_KV_KEYS.elite, {
+      scoredAt,
+      byWindow: nextByWindow,
+      wallets: nextWallets,
+    });
     await writeDataJson(LEADERBOARD_KV_KEYS.meta, {
       ...meta,
       scoredAt,
       walletsTracked: merged.length,
-      eliteCount: elite.wallets.length,
+      eliteCount: nextWallets.length,
       eliteByWindow: {
-        "30d": elite.byWindow["30d"].length,
-        "90d": elite.byWindow["90d"].length,
-        "180d": elite.byWindow["180d"].length,
+        "30d": nextByWindow["30d"].length,
+        "90d": nextByWindow["90d"].length,
+        "180d": nextByWindow["180d"].length,
       },
       source: "indexer-live",
     });
@@ -127,8 +174,13 @@ export async function POST(request: Request) {
       kv.delete?.(`leaderboard-cache:${window}`),
     ));
   }
-  const nextState = recordPi17Success(await readState());
-  await writeDataJson(KV_FAILOVER_STATE, nextState);
+
+  const currentState = await readState();
+  const nextState = mode === "xrpl" ? currentState : recordPi17Success(currentState);
+  if (mode !== "xrpl") {
+    await writeDataJson(KV_FAILOVER_STATE, nextState);
+  }
+
   return Response.json({
     ok: true, mode, candidatesTotal: merged.length, candidatesAdded,
     eliteUpdated: Boolean(elite), state: nextState,

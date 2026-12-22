@@ -1,5 +1,6 @@
 import { parseAbiItem, type Address } from "viem";
 import type { Chain } from "@/lib/types";
+import { isXrplAddress } from "@/lib/validation";
 import { fetchLogsChunked } from "./chunked-logs";
 import { getRpcClient, type RpcEnv } from "./rpc-client";
 
@@ -19,6 +20,7 @@ const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
   bsc: BigInt(3_000),
   avalanche: BigInt(2_000),
   scroll: BigInt(2_000),
+  xrpl: BigInt(0),
 };
 
 const swapEvent = parseAbiItem(
@@ -64,6 +66,9 @@ export async function detectUniswapV3Swaps(
 ): Promise<DexSwapActivity[]> {
   return Promise.all(
     chains.map(async (chain): Promise<DexSwapActivity> => {
+      if (chain === "xrpl" || isXrplAddress(address)) {
+        return { chain, dexSwaps: null, blocksScanned: 0 };
+      }
       const client = getRpcClient(chain, env, RPC_TIMEOUT_MS);
       if (!client) {
         return { chain, dexSwaps: null, blocksScanned: 0, error: "unsupported chain" };

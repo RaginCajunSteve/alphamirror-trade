@@ -13,6 +13,7 @@ const DEFAULT_RPC: Record<Chain, string[]> = {
   bsc: ["https://bsc-dataseed.binance.org", "https://bsc-rpc.publicnode.com"],
   avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com"],
   scroll: ["https://rpc.scroll.io", "https://scroll-rpc.publicnode.com"],
+  xrpl: [],
 };
 
 export type RpcEnv = Record<string, string | undefined>;

@@ -5,10 +5,18 @@ import Link from "next/link";
 import { LeaderboardTable } from "@/components/LeaderboardTable";
 import { IndexerBadge } from "@/components/IndexerBadge";
 import { MIN_VOLUME_USD } from "@/lib/indexer/constants";
-import type { Window } from "@/lib/types";
+import type { Chain, Window } from "@/lib/types";
 import type { LeaderboardResponse } from "@/lib/indexer/leaderboard";
 
 const windows: Window[] = ["30d", "90d", "180d"];
+const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
+  { key: "all", label: "All chains" },
+  { key: "xrpl", label: "XRPL (xrpl17)" },
+  { key: "base", label: "Base" },
+  { key: "ethereum", label: "Ethereum" },
+  { key: "arbitrum", label: "Arbitrum" },
+  { key: "bsc", label: "BSC" },
+];
 const API_BASE =
   (typeof window !== "undefined" &&
     ((window as unknown) as { __NEXT_DATA__?: { env?: { NEXT_PUBLIC_API_BASE?: string } } }).__NEXT_DATA__?.env?.NEXT_PUBLIC_API_BASE) ||
@@ -24,6 +32,7 @@ async function fetchLeaderboard(window: Window): Promise<LeaderboardResponse> {
 
 export default function LeaderboardPage() {
   const [currentWindow, setCurrentWindow] = useState<Window>("90d");
+  const [chainFilter, setChainFilter] = useState<"all" | Chain>("all");
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +81,7 @@ export default function LeaderboardPage() {
           trades, ≥${MIN_VOLUME_USD} volume, and positive ROI in the selected window.
         </p>
         <p className="mt-1 text-sm text-accent">
-          Solana &amp; BSC elites can be mirrored instantly for free (client-side Jupiter / Pancake). 
+          XRPL (live via xrpl17 validator feed), Solana &amp; BSC elites can be mirrored non-custodially (paper or client-signed — never custodial). 
           Connect wallet on the <Link href="/dashboard" className="underline">dashboard</Link> to see pending mirrors. 
           Use support chat to request more Solana wallets be tracked.
         </p>
@@ -87,7 +96,8 @@ export default function LeaderboardPage() {
         />
       )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2">
         {windows.map((w) => (
           <button
             key={w}
@@ -101,6 +111,22 @@ export default function LeaderboardPage() {
             {w}
           </button>
         ))}
+      </div>
+        <div className="flex flex-wrap gap-2">
+          {chainFilters.map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setChainFilter(f.key)}
+              className={`rounded-lg border px-3 py-1.5 text-xs ${
+                chainFilter === f.key
+                  ? "border-accent bg-accent/10 text-accent"
+                  : "border-border text-muted hover:text-foreground"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {loading && <div className="p-8 text-center text-muted">Loading leaderboard…</div>}
@@ -122,7 +148,14 @@ export default function LeaderboardPage() {
       )}
 
       {!loading && data && data.wallets.length > 0 && (
-        <LeaderboardTable wallets={data.wallets} window={currentWindow} />
+        <LeaderboardTable
+          wallets={
+            chainFilter === "all"
+              ? data.wallets
+              : data.wallets.filter((w) => w.chainsActive.includes(chainFilter))
+          }
+          window={currentWindow}
+        />
       )}
     </div>
   );

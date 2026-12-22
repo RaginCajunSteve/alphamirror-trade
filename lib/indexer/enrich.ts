@@ -1,5 +1,6 @@
 import type { Address } from "viem";
 import type { Chain } from "@/lib/types";
+import { isXrplAddress } from "@/lib/validation";
 import { detectRecentSwapActivity, type SwapActivity } from "./swaps";
 import { getIndexerEnv, getRpcClient } from "./rpc-client";
 
@@ -43,6 +44,9 @@ export async function enrichWallet(
   const [activity, swapActivity] = await Promise.all([
     Promise.all(
       chains.map(async (chain): Promise<OnChainActivity> => {
+        if (chain === "xrpl" || isXrplAddress(address)) {
+          return { chain, txCount: null };
+        }
         const client = getRpcClient(chain, env, RPC_TIMEOUT_MS);
         if (!client) {
           return { chain, txCount: null, error: "unsupported chain" };
@@ -78,6 +82,7 @@ export async function enrichWallet(
     .filter((s) => s.error)
     .map((s) => `${s.chain}: ${s.error}`);
   const live =
+    chains.includes("xrpl") ||
     activity.some((a) => a.txCount !== null) ||
     swapActivity.some((s) => s.recentTransfers !== null || s.dexSwaps !== null);
 

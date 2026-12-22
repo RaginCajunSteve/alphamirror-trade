@@ -1,6 +1,15 @@
 import { z } from "zod";
 import type { Chain } from "./types";
 
+export const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+export const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const XRPL_ADDRESS_RE = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
+export const ALPHA_WALLET_RE = /^(?:0x[0-9a-fA-F]{40}|r[1-9A-HJ-NP-Za-km-z]{24,34}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+
+export function isXrplAddress(address: string): boolean {
+  return XRPL_ADDRESS_RE.test(address.trim());
+}
+
 const mirrorId = z.string().trim().min(1);
 export const mirrorIds = z.array(mirrorId).min(1);
 const cap = z.number().finite().nonnegative();
@@ -9,7 +18,7 @@ const cap = z.number().finite().nonnegative();
 export const mirrorMutation = z.object({
   id: mirrorId,
   ids: mirrorIds,
-  alphaWallet: z.string().trim().regex(/^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/),
+  alphaWallet: z.string().trim().regex(ALPHA_WALLET_RE),
   mode: z.enum(["paper", "live"]),
   perTradeCapUsd: cap,
   dailyCapUsd: cap,
@@ -18,6 +27,26 @@ export const mirrorMutation = z.object({
   denylistTokens: z.array(z.string()),
   status: z.enum(["active", "paused"]),
 }).partial();
+
+export const mirrorQueueSignalSchema = z.object({
+  alphaWallet: z.string().trim().regex(ALPHA_WALLET_RE),
+  chain: z.string().trim().min(1).max(32),
+  newTransfers: z.number().int().min(1).max(1000).default(1),
+  timestamp: z.string().datetime().optional(),
+  status: z.enum(["queued", "simulated", "executed", "failed"]).default("queued"),
+  txHash: z.string().trim().min(8).max(128).optional(),
+  txType: z.string().trim().min(1).max(48).optional(),
+  ledgerSeq: z.number().int().positive().optional(),
+  detail: z.string().trim().max(240).optional(),
+  executionMode: z.enum(["paper", "client_sign"]).optional(),
+});
+
+export const mirrorQueueIngestSchema = z.union([
+  z.object({
+    signals: z.array(mirrorQueueSignalSchema).min(1).max(100),
+  }),
+  mirrorQueueSignalSchema,
+]);
 
 const proofFields = {
   address: z.string(),

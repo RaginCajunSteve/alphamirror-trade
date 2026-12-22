@@ -25,6 +25,7 @@ import {
 } from "@/lib/contracts/mirror-router";
 import { liveExecutionNetworksLabel } from "@/lib/network-config";
 import type { ExecutionChainConfig } from "@/lib/execution-config";
+import { isXrplAddress } from "@/lib/validation";
 import { DisclaimerBanner } from "./DisclaimerBanner";
 
 const ALL_CHAINS: Chain[] = WATCH_CHAINS;
@@ -54,7 +55,8 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
   const [perTradeCap, setPerTradeCap] = useState(500);
   const [dailyCap, setDailyCap] = useState(2000);
   const [userRatio, setUserRatio] = useState(10);
-  const [chains, setChains] = useState<Chain[]>(defaultLiveMirrorChainKeys());
+  const isXrplTarget = isXrplAddress(alphaWallet);
+  const [chains, setChains] = useState<Chain[]>(isXrplTarget ? ["xrpl"] : defaultLiveMirrorChainKeys());
   const [status, setStatus] = useState<
     "idle" | "saving" | "onchain" | "saved" | "error"
   >("idle");
@@ -143,13 +145,13 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
     setStatus("saving");
     setErrorMsg(null);
 
-    if (mode === "live" && !address.startsWith("0x")) {
+    if (!isXrplTarget && mode === "live" && !address.startsWith("0x")) {
       setStatus("error");
       setErrorMsg("Connect an EVM wallet for live router mirroring.");
       return;
     }
 
-    if (mode === "live" && plan !== "pro") {
+    if (!isXrplTarget && mode === "live" && plan !== "pro") {
       setStatus("error");
       setErrorMsg("Live mirroring requires Pro. Upgrade at /pricing.");
       return;
@@ -179,6 +181,12 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
         }),
       });
       if (!res.ok) throw new Error("Failed to save mirror config");
+
+      if (isXrplTarget) {
+        setStatus("saved");
+        setErrorMsg("XRPL mirror saved. Swap signals from xrpl17 will queue on your dashboard for paper review or client-side signing (non-custodial).");
+        return;
+      }
 
       if (mode === "live") {
         const execChains = liveExecutionChainsWithRouter(chains);
@@ -232,7 +240,11 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
             ))}
           </div>
           <p className="mt-2 text-xs text-muted">
-            Paper simulates when we detect activity on your allowed chains. Live submits on-chain
+            {isXrplTarget
+              ? "XRPL mirroring is strictly non-custodial (paper or client-signed signals from xrpl17 — private keys are never stored or used on the server)."
+              : "Paper simulates when we detect activity on your allowed chains."}
+          </p>
+          <p className="mt-1 text-xs text-muted hidden"> Live submits on-chain
             txs on {liveExecutionSummary()} — MetaMask will prompt per network for config + USDC.
           </p>
         </div>

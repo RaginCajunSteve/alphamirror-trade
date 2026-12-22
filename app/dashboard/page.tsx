@@ -22,6 +22,11 @@ interface QueueEntry {
   chain: string;
   newTransfers: number;
   timestamp: string;
+  txHash?: string;
+  txType?: string;
+  ledgerSeq?: number;
+  detail?: string;
+  executionMode?: "paper" | "client_sign";
   status: string;
 }
 
@@ -553,8 +558,7 @@ function Dashboard({ address }: { address: string }) {
         <div className="rounded-xl border border-border bg-surface p-5">
           <h2 className="font-semibold">Watcher queue (recent)</h2>
           <p className="mt-1 text-sm text-muted">
-            Alpha activity detected on {keeperWatchChainsLabel()} mainnet — waiting for keeper
-            processing.
+            Alpha activity detected on {keeperWatchChainsLabel()} and XRPL (xrpl17, paper/client-signed signals).
           </p>
           <ul className="mt-4 space-y-2">
             {queue.slice(0, 8).map((q) => (
@@ -569,7 +573,11 @@ function Dashboard({ address }: { address: string }) {
                   {formatAddress(q.alphaWallet)}
                 </Link>
                 <span className="text-muted">
-                  {q.chain} · +{q.newTransfers} moves · {q.status}
+                  {q.chain.toUpperCase()} · {q.txType ? `${q.txType} · ` : ""}+{q.newTransfers} moves
+                  {q.ledgerSeq ? ` · L${q.ledgerSeq}` : ""}
+                  {q.detail ? ` · ${q.detail}` : ""}
+                  {q.executionMode ? ` · ${q.executionMode === "client_sign" ? "client-sign" : "paper"}` : ""}
+                  {" · "}{q.status}
                 </span>
                 <span className="text-xs text-muted">
                   {new Date(q.timestamp).toLocaleString()}
