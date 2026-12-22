@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getDataContext, readDataJson, writeDataJson } from "@/lib/data-adapter";
 import { LEADERBOARD_KV_KEYS, WINDOW_DAYS } from "@/lib/indexer/constants";
+import { walletEnrichCacheKey, WALLET_ENRICH_TTL_SECONDS } from "@/lib/indexer/wallet-cache";
 import {
   KV_FAILOVER_STATE,
   normalizeRunnerState,
@@ -33,6 +34,20 @@ const payloadSchema = z.object({
     wallets: walletList,
   }).optional(),
   mergeElite: z.boolean().optional(),
+  enrichments: z.array(z.object({
+    address: z.string().regex(EVM_ADDRESS_RE),
+    chains: z.array(z.string().trim().min(1)).min(1).max(10),
+    enrichment: z.object({
+      address: z.string(),
+      activity: z.array(z.unknown()),
+      swapActivity: z.array(z.unknown()),
+      totalTxCount: z.number(),
+      recentTransferCount: z.number(),
+      dexSwapCount: z.number(),
+      live: z.boolean(),
+      swapErrors: z.array(z.string()),
+    }),
+  })).max(100).optional(),
   mode: z.enum(["discovery", "full", "smoke", "xrpl"]).default("discovery"),
   reason: z.string().max(240).optional(),
   stats: z.record(z.string(), z.unknown()).optional(),
@@ -169,7 +184,21 @@ export async function POST(request: Request) {
   }
 
   const { kv } = await getDataContext();
+  let enrichmentsWritten = 0;
   if (kv) {
+    const incomingEnrichments = parsed.data.enrichments ?? [];
+    if (incomingEnrichments.length > 0) {
+      const cachedAt = Date.now();
+      await Promise.all(
+        incomingEnrichments.map(async (item) => {
+          const key = walletEnrichCacheKey(item.address, item.chains as import("@/lib/types").Chain[]);
+          await kv.put(key, JSON.stringify({ cachedAt, data: item.enrichment }), {
+            expirationTtl: WALLET_ENRICH_TTL_SECONDS,
+          });
+          enrichmentsWritten += 1;
+        }),
+      );
+    }
     await Promise.allSettled(Object.keys(WINDOW_DAYS).map(async window =>
       kv.delete?.(`leaderboard-cache:${window}`),
     ));
@@ -183,6 +212,6 @@ export async function POST(request: Request) {
 
   return Response.json({
     ok: true, mode, candidatesTotal: merged.length, candidatesAdded,
-    eliteUpdated: Boolean(elite), state: nextState,
+    eliteUpdated: Boolean(elite), enrichmentsWritten, state: nextState,
   });
 }
