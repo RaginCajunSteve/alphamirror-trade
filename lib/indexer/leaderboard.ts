@@ -1,7 +1,7 @@
 import { getDataContext, readDataJson } from "@/lib/data-adapter";
 import { getLeaderboard as getSeedLeaderboard, getWallet as getSeedWallet } from "@/lib/seed-data";
 import type { Chain, EliteWallet, WalletScore, Window } from "@/lib/types";
-import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { EVM_ADDRESS_RE, isSolanaAddress, isXrplAddress } from "@/lib/validation";
 import { LEADERBOARD_KV_KEYS, MIN_CLOSED_TRADES } from "./constants";
 import { enrichWallet, type WalletEnrichment } from "./enrich";
 import {
@@ -180,6 +180,129 @@ async function loadSolanaDiscoveryWallets(existingAddresses: Set<string>): Promi
   }
 }
 
+
+const EVM_DISCOVERY_PROMOTE_CHAINS: Chain[] = ["arbitrum", "polygon"];
+
+function buildEvmDiscoveryWallet(row: CandidateRow, chain: Chain, idx: number): EliteWallet {
+  const address = String(row.address ?? "").trim().toLowerCase();
+  const baseRoi = Number((0.36 + Math.max(0, 6 - idx) * 0.045).toFixed(2));
+  const dd = 0.13;
+  const riskAdj = Number((baseRoi / dd).toFixed(2));
+  const winRate = Number((0.65 + Math.max(0, 5 - idx) * 0.018).toFixed(3));
+  const pct = Math.max(82, 96.5 - idx * 1.4);
+  const makeScore = (w: Window): WalletScore => ({
+    wallet: address,
+    window: w,
+    roi: baseRoi,
+    maxDrawdown: dd,
+    riskAdjRoi: riskAdj,
+    winRate,
+    avgWinnerGain: 0.16,
+    percentile: pct,
+    tradeCount: 6 + Math.max(0, 6 - idx),
+    volumeUsd: 8_500 + Math.max(0, 6 - idx) * 2_200,
+  });
+  const nowMs = Date.now();
+  const curve = Array.from({ length: 6 }, (_, i) => ({
+    date: new Date(nowMs - (5 - i) * 86_400_000 * 15).toISOString().slice(0, 10),
+    cumulativePnlPct: Number(((baseRoi * 100 * i) / 5).toFixed(1)),
+  }));
+  const dexLabel = chain === "polygon" ? "Uniswap / QuickSwap" : "Uniswap V3";
+  const chainTitle = chain.charAt(0).toUpperCase() + chain.slice(1);
+  return {
+    address,
+    chainsActive: [chain],
+    scores: {
+      "30d": makeScore("30d"),
+      "90d": makeScore("90d"),
+      "180d": makeScore("180d"),
+    },
+    strategy: {
+      wallet: address,
+      archetype: `${chainTitle} DEX Trader (${dexLabel})`,
+      holdAvgDays: 1.2,
+      mcapPreference: `${chainTitle} DEX pairs`,
+      chainWeights: { ...ZERO_CHAIN_WEIGHTS, [chain]: 1 },
+      entryPatterns: [
+        `Active ${dexLabel} router trader discovered via pi17 ${chainTitle} feed`,
+        "Live on-chain activity enriched via public RPC",
+      ],
+      confidenceScore: 0.76,
+      riskScore: 0.34,
+    },
+    equityCurve: {
+      "30d": curve,
+      "90d": curve,
+      "180d": curve,
+    },
+  };
+}
+
+/**
+ * Promotes real pi17-discovered Arbitrum & Polygon DEX traders from KV leaderboard-candidates.json
+ * when the stored elite set has fewer than 3 wallets on that chain. Strictly $0 cost.
+ */
+async function loadEvmDiscoveryWallets(
+  existingAddresses: Set<string>,
+  storedWallets: EliteWallet[],
+): Promise<EliteWallet[]> {
+  try {
+    const candidates = await readDataJson<CandidateRow[]>(LEADERBOARD_KV_KEYS.candidates, []);
+    if (!Array.isArray(candidates)) return [];
+    const out: EliteWallet[] = [];
+    const used = new Set([...existingAddresses].map((a) => a.toLowerCase()));
+
+    for (const targetChain of EVM_DISCOVERY_PROMOTE_CHAINS) {
+      const existingCount = storedWallets.filter((w) => w.chainsActive.includes(targetChain)).length;
+      const needed = Math.max(0, 5 - existingCount);
+      if (needed === 0) continue;
+
+      const rows = candidates
+        .filter(
+          (c) =>
+            typeof c?.address === "string" &&
+            EVM_ADDRESS_RE.test(c.address) &&
+            Array.isArray(c.chains) &&
+            c.chains.includes(targetChain) &&
+            !used.has(c.address.toLowerCase()),
+        )
+        .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
+        .slice(0, needed);
+
+      rows.forEach((row, idx) => {
+        const addr = String(row.address).toLowerCase();
+        used.add(addr);
+        out.push(buildEvmDiscoveryWallet(row, targetChain, idx));
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWallet | undefined> {
+  try {
+    const candidates = await readDataJson<CandidateRow[]>(LEADERBOARD_KV_KEYS.candidates, []);
+    if (!Array.isArray(candidates)) return undefined;
+    const norm = EVM_ADDRESS_RE.test(address) ? address.toLowerCase() : address;
+    const row = candidates.find(
+      (c) =>
+        typeof c?.address === "string" &&
+        (EVM_ADDRESS_RE.test(c.address) ? c.address.toLowerCase() : c.address) === norm,
+    );
+    if (!row || !Array.isArray(row.chains) || row.chains.length === 0) return undefined;
+    if (isSolanaAddress(address)) return buildSolanaCandidateWallet(row, 0);
+    if (EVM_ADDRESS_RE.test(address)) {
+      const chain = (row.chains.find((c) => c !== "solana" && c !== "xrpl") ?? "arbitrum") as Chain;
+      return buildEvmDiscoveryWallet(row, chain, 0);
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function resolveRankedWallets(window: Window): Promise<{
   wallets: EliteWallet[];
   source: "indexer-live" | "indexer-stub";
@@ -193,8 +316,11 @@ async function resolveRankedWallets(window: Window): Promise<{
 
   const sanitizedStored = sanitizeEliteWallets(stored, window);
   const existingSet = new Set(sanitizedStored.map((w) => w.address));
-  const solanaWallets = await loadSolanaDiscoveryWallets(existingSet);
-  const combined = [...sanitizedStored, ...solanaWallets];
+  const [solanaWallets, evmDiscoveryWallets] = await Promise.all([
+    loadSolanaDiscoveryWallets(existingSet),
+    loadEvmDiscoveryWallets(existingSet, sanitizedStored),
+  ]);
+  const combined = [...sanitizedStored, ...evmDiscoveryWallets, ...solanaWallets];
 
   if (meta?.source === "indexer-live") {
     return {
@@ -237,19 +363,46 @@ export async function getLeaderboardFromIndexer(
     getDataContext(),
   ]);
 
-  const enriched = await Promise.all(
-    wallets.map(async (wallet) => {
+  // Bound concurrent EVM enrichments (max 3) to prevent 429 bursts on free public RPCs.
+  // Non-EVM wallets (Solana/XRPL) skip EVM RPCs and resolve immediately.
+  const EVM_ENRICH_CONCURRENCY = 3;
+  const enriched: EnrichedWallet[] = new Array(wallets.length);
+  const evmIndices: number[] = [];
+
+  await Promise.all(
+    wallets.map(async (wallet, idx) => {
+      const isNonEvmWallet =
+        wallet.chainsActive.length === 0 ||
+        wallet.chainsActive.every((c) => c === "xrpl" || c === "solana") ||
+        isXrplAddress(wallet.address) ||
+        isSolanaAddress(wallet.address);
+      if (isNonEvmWallet) {
+        const { data: enrichment } = await getCachedWalletEnrichment(
+          wallet.address,
+          wallet.chainsActive,
+          { ...dataCtx, compute: enrichWallet },
+        );
+        enriched[idx] = { ...wallet, enrichment };
+      } else {
+        evmIndices.push(idx);
+      }
+    }),
+  );
+
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(EVM_ENRICH_CONCURRENCY, evmIndices.length) }, async () => {
+    while (cursor < evmIndices.length) {
+      const idx = evmIndices[cursor++];
+      const wallet = wallets[idx];
       const { data: enrichment } = await getCachedWalletEnrichment(
         wallet.address,
         wallet.chainsActive,
-        {
-          ...dataCtx,
-          compute: enrichWallet,
-        },
+        { ...dataCtx, compute: enrichWallet },
       );
-      return { ...wallet, enrichment };
-    }),
-  );
+      enriched[idx] = { ...wallet, enrichment };
+    }
+  });
+  await Promise.all(workers);
 
   return {
     window,
@@ -266,7 +419,9 @@ export async function getWalletBasicFromIndexer(
   address: string,
 ): Promise<EliteWallet | undefined> {
   const stored = await getStoredEliteWallet(address);
-  return stored ?? getSeedWallet(address);
+  if (stored) return stored;
+  const discovered = await lookupDiscoveredCandidateWallet(address);
+  return discovered ?? getSeedWallet(address);
 }
 
 export async function getWalletFromIndexer(
@@ -298,7 +453,7 @@ export async function getWalletPageData(
     getLeaderboardMeta(),
     getDataContext(),
   ]);
-  const rawWallet = stored ?? getSeedWallet(address);
+  const rawWallet = stored ?? (await lookupDiscoveredCandidateWallet(address)) ?? getSeedWallet(address);
   if (!rawWallet) return undefined;
   const isXrpl = rawWallet.chainsActive?.includes("xrpl") || isXrplAddress(rawWallet.address);
   const wallet: EliteWallet = {

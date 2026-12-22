@@ -16,6 +16,7 @@ const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
   { key: "base", label: "Base" },
   { key: "ethereum", label: "Ethereum" },
   { key: "arbitrum", label: "Arbitrum" },
+  { key: "polygon", label: "Polygon" },
   { key: "optimism", label: "Optimism" },
   { key: "bsc", label: "BSC" },
   { key: "avalanche", label: "Avalanche" },
@@ -120,6 +121,20 @@ export default function LeaderboardPage() {
 
   const displayWindow = data?.window ?? currentWindow;
 
+  const chainCounts = new Map<Chain, number>();
+  if (data) {
+    for (const w of data.wallets) {
+      for (const c of w.chainsActive) {
+        chainCounts.set(c, (chainCounts.get(c) ?? 0) + 1);
+      }
+    }
+  }
+  const visibleChainFilters = data
+    ? chainFilters.filter(
+        (f) => f.key === "all" || (chainCounts.get(f.key) ?? 0) > 0 || f.key === chainFilter,
+      )
+    : chainFilters;
+
   return (
     <div className="space-y-6">
       <div>
@@ -168,7 +183,7 @@ export default function LeaderboardPage() {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          {chainFilters.map((f) => (
+          {visibleChainFilters.map((f) => (
             <button
               key={f.key}
               type="button"
@@ -188,6 +203,9 @@ export default function LeaderboardPage() {
               }`}
             >
               {f.label}
+              {data && f.key !== "all" && (chainCounts.get(f.key) ?? 0) > 0 ? (
+                <span className="ml-1.5 text-xs opacity-75">({chainCounts.get(f.key)})</span>
+              ) : null}
             </button>
           ))}
         </div>
