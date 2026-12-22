@@ -179,11 +179,372 @@ async function warmLeaderboard() {
 const eventObject = z.custom(value => value !== null && typeof value === "object" && !Array.isArray(value));
 const webhookBody = z.union([eventObject, z.array(eventObject)]);
 const completionBody = z.object({
+  pendingId: z.number().int().positive().optional(),
   alpha: z.string().trim().min(1),
   userId: z.string().optional(),
   jupiterTx: z.string().nullish(),
   txHash: z.string().nullish()
 });
+
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
+const DEFAULT_HELIUS_WEBHOOK_ID = "971e2e77-8061-40a2-8042-458bdef630fd";
+const DEFAULT_HELIUS_WEBHOOK_URL = "https://alphamirror.trade/solana-webhook";
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const DEFAULT_SOLANA_CAPS = { perTrade: 100, dailyMax: 500, slippageBps: 100 };
+
+const solanaAddressSchema = z.string().trim().regex(SOLANA_ADDRESS_RE, "Invalid Solana address");
+const positiveCapValue = z.union([
+  z.number().finite().positive(),
+  z.string().trim().regex(/^\d+(?:\.\d+)?$/).refine(v => Number(v) > 0, "Must be positive")
+]);
+const solanaCapsSchema = z.object({
+  perTrade: positiveCapValue.optional(),
+  dailyMax: positiveCapValue.optional(),
+  slippageBps: z.number().int().min(1).max(5000).optional()
+}).strict();
+
+const createSolanaMirrorBody = z.object({
+  alphaWallet: solanaAddressSchema,
+  caps: solanaCapsSchema.optional(),
+  active: z.boolean().optional()
+});
+
+const updateSolanaMirrorBody = z.object({
+  id: z.number().int().positive().optional(),
+  alphaWallet: solanaAddressSchema.optional(),
+  caps: solanaCapsSchema.optional(),
+  active: z.boolean().optional()
+}).refine(v => v.id !== undefined || v.alphaWallet !== undefined, "Missing id or alphaWallet")
+  .refine(v => v.caps !== undefined || v.active !== undefined, "Missing caps or active");
+
+function parseCaps(raw) {
+  if (!raw) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) return raw;
+  if (typeof raw !== "string") return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    // Gracefully handle legacy malformed caps like "{perTrade:100}".
+    try {
+      const quoted = raw.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*:)/g, '$1"$2"$3');
+      const parsed = JSON.parse(quoted);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+}
+__name(parseCaps, "parseCaps");
+
+function normalizeSolanaCaps(input, existing = {}) {
+  const merged = {
+    ...DEFAULT_SOLANA_CAPS,
+    ...existing,
+    ...(input || {})
+  };
+  const checked = solanaCapsSchema.safeParse({
+    perTrade: merged.perTrade,
+    dailyMax: merged.dailyMax,
+    slippageBps: merged.slippageBps
+  });
+  return checked.success ? checked.data : { ...DEFAULT_SOLANA_CAPS };
+}
+__name(normalizeSolanaCaps, "normalizeSolanaCaps");
+
+function formatSolanaMirrorRow(r) {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    alphaWallet: r.alpha_wallet,
+    chain: r.chain,
+    active: Boolean(r.active),
+    caps: parseCaps(r.caps),
+    createdAt: r.created_at
+  };
+}
+__name(formatSolanaMirrorRow, "formatSolanaMirrorRow");
+
+function buildHeliusWebhookPayload(accountAddresses, existing = {}, env = {}) {
+  const uniqueValid = Array.from(new Set(
+    (accountAddresses || [])
+      .map(a => (typeof a === "string" ? a.trim() : ""))
+      .filter(a => SOLANA_ADDRESS_RE.test(a))
+  )).sort();
+  const payload = {
+    webhookURL: existing?.webhookURL || DEFAULT_HELIUS_WEBHOOK_URL,
+    transactionTypes: Array.isArray(existing?.transactionTypes) && existing.transactionTypes.length
+      ? existing.transactionTypes
+      : ["SWAP"],
+    accountAddresses: uniqueValid,
+    webhookType: existing?.webhookType || "enhanced"
+  };
+  const authHeader = existing?.authHeader || env?.HELIUS_WEBHOOK_AUTH;
+  if (authHeader) payload.authHeader = authHeader;
+  return payload;
+}
+__name(buildHeliusWebhookPayload, "buildHeliusWebhookPayload");
+
+async function syncHeliusWebhook(env) {
+  const res = await env.DB.prepare(
+    "SELECT DISTINCT alpha_wallet FROM user_mirrors WHERE chain = 'solana' AND active = 1 ORDER BY alpha_wallet ASC"
+  ).all();
+  const addresses = (res.results || []).map(r => r.alpha_wallet);
+  const webhookId = env.HELIUS_WEBHOOK_ID || DEFAULT_HELIUS_WEBHOOK_ID;
+
+  if (!env.HELIUS_API_KEY) {
+    return {
+      synced: false,
+      skipped: true,
+      webhookId,
+      accountCount: addresses.filter(a => SOLANA_ADDRESS_RE.test(String(a || "").trim())).length,
+      reason: "HELIUS_API_KEY not configured"
+    };
+  }
+
+  const key = encodeURIComponent(env.HELIUS_API_KEY);
+  const endpoint = `https://api.helius.xyz/v0/webhooks/${encodeURIComponent(webhookId)}?api-key=${key}`;
+
+  let existing = {};
+  try {
+    const getRes = await fetch(endpoint, { method: "GET", redirect: "manual" });
+    if (getRes.ok) {
+      const json = await getRes.json().catch(() => null);
+      if (json && typeof json === "object") existing = json;
+    }
+  } catch {
+    // Proceed with safe defaults if GET fails.
+  }
+
+  const payload = buildHeliusWebhookPayload(addresses, existing, env);
+
+  try {
+    const putRes = await fetch(endpoint, {
+      method: "PUT",
+      redirect: "manual",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!putRes.ok) {
+      return {
+        synced: false,
+        webhookId,
+        accountCount: payload.accountAddresses.length,
+        status: putRes.status
+      };
+    }
+    return {
+      synced: true,
+      webhookId,
+      accountCount: payload.accountAddresses.length
+    };
+  } catch {
+    return {
+      synced: false,
+      webhookId,
+      accountCount: payload.accountAddresses.length,
+      error: "Helius webhook sync request failed"
+    };
+  }
+}
+__name(syncHeliusWebhook, "syncHeliusWebhook");
+
+function safeTimingEqual(a, b) {
+  const bufA = encoder.encode(a || "");
+  const bufB = encoder.encode(b || "");
+  if (!bufA.length || bufA.length !== bufB.length) return false;
+  return crypto.subtle.timingSafeEqual(bufA, bufB);
+}
+__name(safeTimingEqual, "safeTimingEqual");
+
+async function verifyOpsAuth(request, env) {
+  const opsSecret = request.headers.get("x-ops-secret") || "";
+  if (env.OPS_ADMIN_SECRET && opsSecret && safeTimingEqual(env.OPS_ADMIN_SECRET, opsSecret)) {
+    return true;
+  }
+  const tsHeader = request.headers.get("x-ops-internal-ts") || "";
+  const sigHeader = request.headers.get("x-ops-internal-sig") || "";
+  if (!env.SESSION_SECRET || !/^\d{10}$/.test(tsHeader) || !sigHeader) return false;
+  const ts = Number(tsHeader);
+  const now = Math.floor(Date.now() / 1000);
+  if (Math.abs(now - ts) > 60) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(env.SESSION_SECRET),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    return await crypto.subtle.verify(
+      "HMAC",
+      key,
+      decodeBase64Url(sigHeader),
+      encoder.encode(`helius-sync:${tsHeader}`)
+    );
+  } catch {
+    return false;
+  }
+}
+__name(verifyOpsAuth, "verifyOpsAuth");
+
+async function handleSolanaMirrors(request, env) {
+  if (!["GET", "POST", "PATCH", "DELETE"].includes(request.method)) {
+    return new Response("Method not allowed", { status: 405 });
+  }
+  if (!env.SESSION_SECRET) return new Response("Unavailable", { status: 503 });
+  const session = await walletSession(request, env.SESSION_SECRET);
+  if (!session) return new Response("Unauthorized", { status: 401 });
+
+  const url = new URL(request.url);
+  if (url.searchParams.getAll("userId").some(id => !matchesUser(session, id))) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  if (request.method === "GET") {
+    const res = await env.DB.prepare(
+      "SELECT id, user_id, alpha_wallet, chain, active, caps, created_at FROM user_mirrors WHERE user_id = ? AND chain = 'solana' ORDER BY created_at DESC, id DESC"
+    ).bind(session.sub).all();
+    return Response.json(
+      { mirrors: (res.results || []).map(formatSolanaMirrorRow) },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  }
+
+  if (request.method === "POST") {
+    const raw = await request.json().catch(() => null);
+    const parsed = createSolanaMirrorBody.safeParse(raw);
+    if (!parsed.success) {
+      return Response.json({ error: "Invalid Solana mirror configuration", issues: parsed.error.issues }, { status: 400 });
+    }
+    const { alphaWallet, caps, active } = parsed.data;
+    const activeInt = active === false ? 0 : 1;
+
+    const existingRes = await env.DB.prepare(
+      "SELECT id, user_id, alpha_wallet, chain, active, caps, created_at FROM user_mirrors WHERE user_id = ? AND alpha_wallet = ? AND chain = 'solana' LIMIT 1"
+    ).bind(session.sub, alphaWallet).all();
+    const existing = existingRes.results?.[0];
+
+    const normalizedCaps = normalizeSolanaCaps(caps, existing ? parseCaps(existing.caps) : {});
+    const capsJson = JSON.stringify(normalizedCaps);
+
+    let statusCode = 201;
+    if (existing) {
+      statusCode = 200;
+      await env.DB.prepare(
+        "UPDATE user_mirrors SET active = ?, caps = ? WHERE id = ? AND user_id = ?"
+      ).bind(activeInt, capsJson, existing.id, session.sub).run();
+    } else {
+      await env.DB.prepare(
+        "INSERT INTO user_mirrors (user_id, alpha_wallet, chain, active, caps) VALUES (?, ?, 'solana', ?, ?)"
+      ).bind(session.sub, alphaWallet, activeInt, capsJson).run();
+    }
+
+    const savedRes = await env.DB.prepare(
+      "SELECT id, user_id, alpha_wallet, chain, active, caps, created_at FROM user_mirrors WHERE user_id = ? AND alpha_wallet = ? AND chain = 'solana' ORDER BY id DESC LIMIT 1"
+    ).bind(session.sub, alphaWallet).all();
+    const mirror = savedRes.results?.[0] ? formatSolanaMirrorRow(savedRes.results[0]) : null;
+    const webhookSync = await syncHeliusWebhook(env);
+    return Response.json({ mirror, webhookSync }, { status: statusCode, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  if (request.method === "PATCH") {
+    const raw = await request.json().catch(() => null);
+    const parsed = updateSolanaMirrorBody.safeParse(raw);
+    if (!parsed.success) {
+      return Response.json({ error: "Invalid update payload", issues: parsed.error.issues }, { status: 400 });
+    }
+    const { id, alphaWallet, caps, active } = parsed.data;
+    const existingRes = id !== undefined
+      ? await env.DB.prepare(
+          "SELECT id, user_id, alpha_wallet, chain, active, caps, created_at FROM user_mirrors WHERE id = ? AND user_id = ? AND chain = 'solana' LIMIT 1"
+        ).bind(id, session.sub).all()
+      : await env.DB.prepare(
+          "SELECT id, user_id, alpha_wallet, chain, active, caps, created_at FROM user_mirrors WHERE alpha_wallet = ? AND user_id = ? AND chain = 'solana' LIMIT 1"
+        ).bind(alphaWallet, session.sub).all();
+    const existing = existingRes.results?.[0];
+    if (!existing) return Response.json({ error: "Mirror not found" }, { status: 404 });
+
+    const nextActive = active === undefined ? existing.active : (active ? 1 : 0);
+    const nextCaps = caps === undefined
+      ? normalizeSolanaCaps({}, parseCaps(existing.caps))
+      : normalizeSolanaCaps(caps, parseCaps(existing.caps));
+
+    await env.DB.prepare(
+      "UPDATE user_mirrors SET active = ?, caps = ? WHERE id = ? AND user_id = ?"
+    ).bind(nextActive, JSON.stringify(nextCaps), existing.id, session.sub).run();
+
+    const savedRes = await env.DB.prepare(
+      "SELECT id, user_id, alpha_wallet, chain, active, caps, created_at FROM user_mirrors WHERE id = ? AND user_id = ? LIMIT 1"
+    ).bind(existing.id, session.sub).all();
+    const mirror = savedRes.results?.[0] ? formatSolanaMirrorRow(savedRes.results[0]) : null;
+    const webhookSync = await syncHeliusWebhook(env);
+    return Response.json({ mirror, webhookSync }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  // DELETE
+  let idParam = url.searchParams.get("id");
+  let alphaParam = url.searchParams.get("alphaWallet");
+  if (!idParam && !alphaParam) {
+    const body = await request.json().catch(() => null);
+    if (body && typeof body === "object") {
+      if (body.id !== undefined) idParam = String(body.id);
+      if (typeof body.alphaWallet === "string") alphaParam = body.alphaWallet.trim();
+    }
+  }
+  if (!idParam && !alphaParam) {
+    return Response.json({ error: "Missing id or alphaWallet" }, { status: 400 });
+  }
+
+  let deletedChanges = 0;
+  if (idParam) {
+    if (!/^\d+$/.test(idParam)) return Response.json({ error: "Invalid id" }, { status: 400 });
+    const delRes = await env.DB.prepare(
+      "DELETE FROM user_mirrors WHERE id = ? AND user_id = ? AND chain = 'solana'"
+    ).bind(Number(idParam), session.sub).run();
+    deletedChanges = delRes?.meta?.changes ?? delRes?.changes ?? 0;
+  } else {
+    if (!SOLANA_ADDRESS_RE.test(alphaParam || "")) return Response.json({ error: "Invalid alphaWallet" }, { status: 400 });
+    const delRes = await env.DB.prepare(
+      "DELETE FROM user_mirrors WHERE alpha_wallet = ? AND user_id = ? AND chain = 'solana'"
+    ).bind(alphaParam, session.sub).run();
+    deletedChanges = delRes?.meta?.changes ?? delRes?.changes ?? 0;
+  }
+  if (deletedChanges === 0) return Response.json({ error: "Mirror not found" }, { status: 404 });
+
+  const webhookSync = await syncHeliusWebhook(env);
+  return Response.json({ deleted: true, webhookSync }, { headers: { "Cache-Control": "private, no-store" } });
+}
+__name(handleSolanaMirrors, "handleSolanaMirrors");
+
+function decimalToBaseUnits(value, decimals) {
+  if (value == null) return "0";
+  const str = String(value).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(str)) return "0";
+  if (!Number.isInteger(decimals) || decimals < 0) return str.split(".")[0] || "0";
+  const [intPart, fracPart = ""] = str.split(".");
+  const padded = (fracPart + "0".repeat(decimals)).slice(0, decimals);
+  const combined = (intPart + padded).replace(/^0+/, "");
+  return combined || "0";
+}
+__name(decimalToBaseUnits, "decimalToBaseUnits");
+
+function extractTransferAmount(transfer) {
+  if (!transfer || typeof transfer !== "object") return "0";
+  if (transfer.rawTokenAmount?.tokenAmount != null && String(transfer.rawTokenAmount.tokenAmount).trim() !== "") {
+    return String(transfer.rawTokenAmount.tokenAmount).trim();
+  }
+  if (transfer.amount != null && String(transfer.amount).trim() !== "") {
+    return String(transfer.amount).trim();
+  }
+  if (transfer.tokenAmount != null) {
+    const decimals = transfer.rawTokenAmount?.decimals ?? transfer.decimals;
+    return decimalToBaseUnits(transfer.tokenAmount, decimals);
+  }
+  return "0";
+}
+__name(extractTransferAmount, "extractTransferAmount");
+
 
 var cloudflare_lowest_cost_keeper_default = {
   async scheduled(event, env) {
@@ -198,6 +559,13 @@ var cloudflare_lowest_cost_keeper_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/solana-rpc") return proxySolana(request, env);
+    if (url.pathname === "/solana-mirrors") return handleSolanaMirrors(request, env);
+    if (url.pathname === "/ops/helius-sync") {
+      if (request.method !== "POST") return new Response("POST required", { status: 405 });
+      if (!(await verifyOpsAuth(request, env))) return new Response("Unauthorized", { status: 401 });
+      const result = await syncHeliusWebhook(env);
+      return Response.json(result, { status: result.synced ? 200 : 502, headers: { "Cache-Control": "no-store" } });
+    }
     if (url.pathname === "/solana-webhook") {
       if (request.method !== "POST") return new Response("POST required", { status: 405 });
       const expected = encoder.encode(env.HELIUS_WEBHOOK_AUTH || "");
@@ -233,7 +601,11 @@ var cloudflare_lowest_cost_keeper_default = {
       const table = solana ? "pending_solana_mirrors" : "pending_bsc_mirrors";
       const tx = solana ? data.jupiterTx : data.txHash;
       try {
-        await env.DB.prepare(`UPDATE ${table} SET status = 'done', executed_tx = ? WHERE user_id = ? AND alpha_wallet = ?`).bind(tx || "", session.sub, data.alpha).run();
+        if (solana && Number.isInteger(data.pendingId) && data.pendingId > 0) {
+          await env.DB.prepare(`UPDATE ${table} SET status = 'done', executed_tx = ? WHERE id = ? AND user_id = ?`).bind(tx || "", data.pendingId, session.sub).run();
+        } else {
+          await env.DB.prepare(`UPDATE ${table} SET status = 'done', executed_tx = ? WHERE user_id = ? AND alpha_wallet = ?`).bind(tx || "", session.sub, data.alpha).run();
+        }
       } catch {
         return new Response("Mirror update failed", { status: 500 });
       }
@@ -364,13 +736,18 @@ async function handleSolanaWebhook(request, env) {
     try {
       if (!isSolanaMove(ev)) continue;
       const move = parseSolana(ev);
+      if (!move.wallet || !move.signature) continue;
       await env.DB.prepare(`
         INSERT OR IGNORE INTO solana_moves (wallet, signature, type, token_in, token_out, amount_in, amount_out, timestamp)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(move.wallet, move.signature, move.type, move.tokenIn, move.tokenOut, move.amountIn, move.amountOut, move.timestamp).run();
+      if (!move.tokenIn || !move.tokenOut || move.tokenIn === move.tokenOut || (baseUnits(move.amountIn) ?? 0n) <= 0n) {
+        continue;
+      }
       const mirrors = await getActiveMirrors(move.wallet, "solana", env);
       for (const m of mirrors) {
         const scaled = calculateScaled(move.amountIn, m.caps);
+        if ((baseUnits(scaled) ?? 0n) <= 0n) continue;
         await storePending({
           userId: m.userId,
           alpha: move.wallet,
@@ -390,19 +767,94 @@ async function handleSolanaWebhook(request, env) {
 }
 __name(handleSolanaWebhook, "handleSolanaWebhook");
 function isSolanaMove(ev) {
-  return ev?.type === "SWAP" || (ev?.instructions || []).some((i) => i.program === "Jupiter" || i.programId?.includes("JUP"));
+  return ev?.type === "SWAP" || Boolean(ev?.events?.swap) || (ev?.instructions || []).some((i) => i.program === "Jupiter" || i.programId?.includes("JUP"));
 }
 __name(isSolanaMove, "isSolanaMove");
 function parseSolana(ev) {
+  const swap = ev?.events?.swap;
+  const wallet = ev?.feePayer || swap?.nativeInput?.account || swap?.tokenInputs?.[0]?.userAccount || ev?.account || ev?.signer || "";
+  const signature = ev?.signature || ev?.transactionSignature || "";
+
+  let tokenIn = null;
+  let tokenOut = null;
+  let amountIn = "0";
+  let amountOut = "0";
+
+  // 1. Prefer structured Helius Enhanced swap event when available.
+  if (swap && typeof swap === "object") {
+    if (swap.nativeInput?.amount != null && (baseUnits(swap.nativeInput.amount) ?? 0n) > 0n) {
+      tokenIn = WSOL_MINT;
+      amountIn = String(swap.nativeInput.amount);
+    } else if (Array.isArray(swap.tokenInputs)) {
+      const ti = swap.tokenInputs.find(t => t?.mint && (baseUnits(extractTransferAmount(t)) ?? 0n) > 0n) || swap.tokenInputs[0];
+      if (ti?.mint) {
+        tokenIn = ti.mint;
+        amountIn = extractTransferAmount(ti);
+      }
+    }
+
+    if (swap.nativeOutput?.amount != null && (baseUnits(swap.nativeOutput.amount) ?? 0n) > 0n) {
+      tokenOut = WSOL_MINT;
+      amountOut = String(swap.nativeOutput.amount);
+    } else if (Array.isArray(swap.tokenOutputs)) {
+      const to = swap.tokenOutputs.find(t => t?.mint && (baseUnits(extractTransferAmount(t)) ?? 0n) > 0n) || swap.tokenOutputs[0];
+      if (to?.mint) {
+        tokenOut = to.mint;
+        amountOut = extractTransferAmount(to);
+      }
+    }
+  }
+
+  // 2. Fallback to tokenTransfers (matched by trader wallet, or positional [0]/[1] for legacy payloads).
+  const transfers = Array.isArray(ev?.tokenTransfers) ? ev.tokenTransfers : [];
+  if (!tokenIn || (baseUnits(amountIn) ?? 0n) <= 0n) {
+    const outTransfer = transfers.find(t => t?.fromUserAccount === wallet && t?.mint && (baseUnits(extractTransferAmount(t)) ?? 0n) > 0n)
+      || transfers[0];
+    if (outTransfer?.mint) {
+      tokenIn = outTransfer.mint;
+      amountIn = extractTransferAmount(outTransfer);
+    }
+  }
+  if (!tokenOut || (baseUnits(amountOut) ?? 0n) <= 0n) {
+    const inTransfer = transfers.find(t => t?.toUserAccount === wallet && t?.mint && t.mint !== tokenIn && (baseUnits(extractTransferAmount(t)) ?? 0n) > 0n)
+      || transfers.find((t, idx) => idx > 0 && t?.mint && t.mint !== tokenIn)
+      || transfers[1];
+    if (inTransfer?.mint) {
+      tokenOut = inTransfer.mint;
+      amountOut = extractTransferAmount(inTransfer);
+    }
+  }
+
+  // 3. Fallback to nativeTransfers for SOL leg if still missing.
+  const nativeTransfers = Array.isArray(ev?.nativeTransfers) ? ev.nativeTransfers : [];
+  if ((!tokenIn || (baseUnits(amountIn) ?? 0n) <= 0n) && nativeTransfers.length) {
+    const sent = nativeTransfers
+      .filter(t => t?.fromUserAccount === wallet && t?.toUserAccount !== wallet && (baseUnits(t?.amount) ?? 0n) > 0n)
+      .sort((a, b) => (baseUnits(b.amount) ?? 0n) > (baseUnits(a.amount) ?? 0n) ? 1 : -1)[0];
+    if (sent) {
+      tokenIn = WSOL_MINT;
+      amountIn = String(sent.amount);
+    }
+  }
+  if ((!tokenOut || (baseUnits(amountOut) ?? 0n) <= 0n) && nativeTransfers.length) {
+    const recvd = nativeTransfers
+      .filter(t => t?.toUserAccount === wallet && t?.fromUserAccount !== wallet && (baseUnits(t?.amount) ?? 0n) > 0n)
+      .sort((a, b) => (baseUnits(b.amount) ?? 0n) > (baseUnits(a.amount) ?? 0n) ? 1 : -1)[0];
+    if (recvd && tokenIn !== WSOL_MINT) {
+      tokenOut = WSOL_MINT;
+      amountOut = String(recvd.amount);
+    }
+  }
+
   return {
-    wallet: ev.feePayer || ev.account || ev.signer,
-    signature: ev.signature || ev.transactionSignature,
+    wallet,
+    signature,
     type: "SWAP",
-    tokenIn: ev.tokenTransfers?.[0]?.mint,
-    tokenOut: ev.tokenTransfers?.[1]?.mint,
-    amountIn: ev.tokenTransfers?.[0]?.amount || "0",
-    amountOut: ev.tokenTransfers?.[1]?.amount || "0",
-    timestamp: ev.timestamp || Math.floor(Date.now() / 1e3)
+    tokenIn,
+    tokenOut,
+    amountIn: amountIn || "0",
+    amountOut: amountOut || "0",
+    timestamp: ev?.timestamp || Math.floor(Date.now() / 1e3)
   };
 }
 __name(parseSolana, "parseSolana");
@@ -417,19 +869,25 @@ __name(storePending, "storePending");
 async function getUnifiedPendingMirrors(userId, env) {
   const [bscRes, solRes] = await Promise.all([
     env.DB.prepare(`SELECT *, 'bsc' as chain FROM pending_bsc_mirrors WHERE user_id=? AND status='pending' ORDER BY detected_at DESC LIMIT 5`).bind(userId).all(),
-    env.DB.prepare(`SELECT p.*, 'solana' as chain, p.scaled_amount AS amount_in, m.token_in, m.token_out
+    env.DB.prepare(`SELECT p.*, 'solana' as chain, p.scaled_amount AS amount_in, m.token_in, m.token_out,
+      (SELECT u.caps FROM user_mirrors u WHERE u.user_id = p.user_id AND u.alpha_wallet = p.alpha_wallet AND u.chain = 'solana' ORDER BY u.id DESC LIMIT 1) AS mirror_caps
       FROM pending_solana_mirrors p LEFT JOIN solana_moves m
       ON m.signature = p.move_signature AND m.wallet = p.alpha_wallet
       WHERE p.user_id=? AND p.status='pending' ORDER BY p.created_at DESC LIMIT 5`).bind(userId).all()
   ]);
-  return Response.json({ pending: [...bscRes.results || [], ...solRes.results || []] }, { headers: { "Cache-Control": "private, no-store" } });
+  const solRows = (solRes.results || []).map(({ mirror_caps, ...row }) => {
+    const caps = parseCaps(mirror_caps);
+    const slippageBps = Number.isInteger(caps?.slippageBps) ? caps.slippageBps : DEFAULT_SOLANA_CAPS.slippageBps;
+    return { ...row, slippage_bps: slippageBps };
+  });
+  return Response.json({ pending: [...bscRes.results || [], ...solRows] }, { headers: { "Cache-Control": "private, no-store" } });
 }
 __name(getUnifiedPendingMirrors, "getUnifiedPendingMirrors");
 async function getActiveMirrors(alpha, chain, env) {
   const res = await env.DB.prepare(
     `SELECT user_id as userId, caps FROM user_mirrors WHERE alpha_wallet=? AND chain=? AND active=1`
   ).bind(alpha, chain).all();
-  return (res.results || []).map((r) => ({ userId: r.userId, caps: r.caps ? JSON.parse(r.caps) : {} }));
+  return (res.results || []).map((r) => ({ userId: r.userId, caps: parseCaps(r.caps) }));
 }
 __name(getActiveMirrors, "getActiveMirrors");
 async function getTrackedBscAlphas(env) {
@@ -461,7 +919,15 @@ function calculateScaled(original, caps) {
 }
 __name(calculateScaled, "calculateScaled");
 export {
-  calculateScaled, getTrackedBscAlphas, runBscDetection,
+  buildHeliusWebhookPayload,
+  calculateScaled,
+  getTrackedBscAlphas,
+  parseCaps,
+  parseSolana,
+  runBscDetection,
+  solanaAddressSchema,
+  solanaCapsSchema,
+  syncHeliusWebhook,
   cloudflare_lowest_cost_keeper_default as default
 };
 //# sourceMappingURL=cloudflare-lowest-cost-keeper.js.map

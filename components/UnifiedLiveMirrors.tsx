@@ -6,8 +6,20 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import { executeSolanaMirror } from '@/lib/lowest-cost/solana-client';
 
-import type { PendingMirror, SolanaWallet, WalletWindow } from '@/lib/lowest-cost/types';
+import type { PendingMirror, SolanaMirror, SolanaWallet, WalletWindow } from '@/lib/lowest-cost/types';
 import type { Eip1193Provider } from 'ethers';
+
+const SOLANA_ADDR_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const MINT_LABELS: Record<string, string> = {
+  So11111111111111111111111111111111111111112: 'SOL',
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'USDC',
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'USDT',
+};
+
+function formatMint(mint?: string | null): string {
+  if (!mint) return '—';
+  return MINT_LABELS[mint] || `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+}
 
 type PanelProps = { userId?: string; walletProvider?: Eip1193Provider | SolanaWallet };
 
@@ -24,16 +36,39 @@ export function UnifiedLiveMirrors({ userId, walletProvider }: PanelProps) {
 
 function LivePanel({ userId, walletProvider }: PanelProps) {
   const [pendings, setPendings] = useState<PendingMirror[]>([]);
+  const [solanaMirrors, setSolanaMirrors] = useState<SolanaMirror[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // Add Solana wallet form state
+  const [alphaInput, setAlphaInput] = useState('');
+  const [perTradeInput, setPerTradeInput] = useState('100000000');
+  const [dailyMaxInput, setDailyMaxInput] = useState('500000000');
+  const [slippageInput, setSlippageInput] = useState('100');
+  const [savingMirror, setSavingMirror] = useState(false);
+  const [mirrorMsg, setMirrorMsg] = useState<string | null>(null);
+  const [mirrorErr, setMirrorErr] = useState<string | null>(null);
 
   const fetchPendings = useCallback(async () => {
     if (!userId) return;
     try {
       const res = await walletFetch(`/pending-mirrors?userId=${encodeURIComponent(userId)}`);
+      if (!res.ok) return;
       const data: { pending?: PendingMirror[] } = await res.json();
       setPendings(data.pending || []);
     } catch (e) {
       console.error('Failed to load live pending mirrors', e);
+    }
+  }, [userId]);
+
+  const fetchSolanaMirrors = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const res = await walletFetch(`/solana-mirrors?userId=${encodeURIComponent(userId)}`);
+      if (!res.ok) return;
+      const data: { mirrors?: SolanaMirror[] } = await res.json();
+      setSolanaMirrors(data.mirrors || []);
+    } catch (e) {
+      console.error('Failed to load tracked Solana wallets', e);
     }
   }, [userId]);
 
@@ -43,6 +78,7 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         if (!document.hidden) void fetchPendings();
       };
       poll();
+      void fetchSolanaMirrors();
       const id = setInterval(poll, 15000);
       document.addEventListener("visibilitychange", poll);
       return () => {
@@ -50,7 +86,94 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         document.removeEventListener("visibilitychange", poll);
       };
     }
-  }, [userId, fetchPendings]);
+  }, [userId, fetchPendings, fetchSolanaMirrors]);
+
+  const handleAddSolanaMirror = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userId) return;
+    setMirrorErr(null);
+    setMirrorMsg(null);
+
+    const trimmed = alphaInput.trim();
+    if (!SOLANA_ADDR_RE.test(trimmed)) {
+      setMirrorErr('Enter a valid base58 Solana wallet address (32–44 characters).');
+      return;
+    }
+    const perTrade = Number(perTradeInput);
+    const dailyMax = Number(dailyMaxInput);
+    const slippageBps = Number(slippageInput);
+    if (!Number.isFinite(perTrade) || perTrade <= 0 || !Number.isFinite(dailyMax) || dailyMax <= 0) {
+      setMirrorErr('Per-trade cap and daily max must be positive numbers.');
+      return;
+    }
+    if (!Number.isInteger(slippageBps) || slippageBps < 1 || slippageBps > 5000) {
+      setMirrorErr('Slippage must be an integer between 1 and 5000 bps.');
+      return;
+    }
+
+    setSavingMirror(true);
+    try {
+      const res = await walletFetch('/solana-mirrors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          alphaWallet: trimmed,
+          caps: { perTrade, dailyMax, slippageBps },
+          active: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMirrorErr((data as { error?: string }).error || 'Failed to save Solana mirror.');
+        return;
+      }
+      setAlphaInput('');
+      const synced = (data as { webhookSync?: { synced?: boolean } }).webhookSync?.synced;
+      setMirrorMsg(synced ? 'Solana wallet added and synced to Helius webhook.' : 'Solana wallet saved.');
+      await fetchSolanaMirrors();
+    } catch (err) {
+      setMirrorErr(err instanceof Error ? err.message : 'Failed to save Solana mirror.');
+    } finally {
+      setSavingMirror(false);
+    }
+  };
+
+  const handleToggleSolanaMirror = async (mirror: SolanaMirror) => {
+    setMirrorErr(null);
+    setMirrorMsg(null);
+    try {
+      const res = await walletFetch('/solana-mirrors', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: mirror.id, active: !mirror.active }),
+      });
+      if (!res.ok) {
+        setMirrorErr('Failed to update Solana mirror status.');
+        return;
+      }
+      await fetchSolanaMirrors();
+    } catch {
+      setMirrorErr('Failed to update Solana mirror status.');
+    }
+  };
+
+  const handleDeleteSolanaMirror = async (mirror: SolanaMirror) => {
+    setMirrorErr(null);
+    setMirrorMsg(null);
+    try {
+      const res = await walletFetch(`/solana-mirrors?id=${encodeURIComponent(String(mirror.id))}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        setMirrorErr('Failed to remove Solana mirror.');
+        return;
+      }
+      setMirrorMsg('Removed Solana wallet and updated Helius webhook.');
+      await fetchSolanaMirrors();
+    } catch {
+      setMirrorErr('Failed to remove Solana mirror.');
+    }
+  };
 
   const handleExecute = async (p: PendingMirror) => {
     if (!userId) return;
@@ -94,10 +217,110 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
       <div>
         <h3 className="font-semibold text-lg">🚀 Instant Mirrors — Solana + BSC (Free, client-side)</h3>
         <p className="text-sm text-muted mt-1">
-          Follow elite wallets on Solana (via Helius webhooks + Jupiter) or BSC (PancakeSwap). 
+          Follow elite wallets on Solana (via Helius webhooks + Jupiter) or BSC (PancakeSwap).
           When they trade, a pending mirror appears here. <strong>You sign the transaction yourself</strong> — zero server gas cost, you keep full custody.
         </p>
       </div>
+
+      {userId && (
+        <div className="rounded-lg border border-border/60 bg-surface-2 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-semibold">Tracked Solana Wallets (Helius Webhook Auto-Sync)</h4>
+            <span className="text-xs text-muted">{solanaMirrors.filter((m) => m.active).length} active</span>
+          </div>
+
+          <form onSubmit={handleAddSolanaMirror} className="grid gap-2 sm:grid-cols-12">
+            <input
+              type="text"
+              value={alphaInput}
+              onChange={(e) => setAlphaInput(e.target.value)}
+              placeholder="Solana alpha wallet (base58)"
+              className="sm:col-span-5 rounded border border-border bg-surface px-2.5 py-1.5 text-xs"
+              required
+            />
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={perTradeInput}
+              onChange={(e) => setPerTradeInput(e.target.value)}
+              placeholder="Per-trade cap (base units)"
+              title="Per-trade cap in token base units (e.g. 100000000 = 0.1 SOL)"
+              className="sm:col-span-2 rounded border border-border bg-surface px-2 py-1.5 text-xs"
+              required
+            />
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={dailyMaxInput}
+              onChange={(e) => setDailyMaxInput(e.target.value)}
+              placeholder="Daily max"
+              title="Daily max cap in base units"
+              className="sm:col-span-2 rounded border border-border bg-surface px-2 py-1.5 text-xs"
+              required
+            />
+            <input
+              type="number"
+              min="1"
+              max="5000"
+              step="1"
+              value={slippageInput}
+              onChange={(e) => setSlippageInput(e.target.value)}
+              placeholder="Slippage bps"
+              title="Slippage tolerance in basis points (100 = 1%)"
+              className="sm:col-span-1 rounded border border-border bg-surface px-2 py-1.5 text-xs"
+              required
+            />
+            <button
+              type="submit"
+              disabled={savingMirror}
+              className="sm:col-span-2 rounded bg-accent px-3 py-1.5 text-xs font-medium text-black disabled:opacity-60"
+            >
+              {savingMirror ? 'Saving…' : 'Track Wallet'}
+            </button>
+          </form>
+
+          {mirrorErr && <p className="text-xs text-red-400">{mirrorErr}</p>}
+          {mirrorMsg && <p className="text-xs text-emerald-400">{mirrorMsg}</p>}
+
+          {solanaMirrors.length > 0 ? (
+            <div className="space-y-1.5">
+              {solanaMirrors.map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface px-3 py-2 text-xs">
+                  <div className="space-x-2">
+                    <span className="font-mono">{m.alphaWallet.slice(0, 6)}…{m.alphaWallet.slice(-6)}</span>
+                    <span className={m.active ? 'text-emerald-400' : 'text-muted'}>
+                      {m.active ? 'Active' : 'Paused'}
+                    </span>
+                    <span className="text-muted">
+                      cap {String(m.caps?.perTrade ?? 100)} · slip {m.caps?.slippageBps ?? 100}bps
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSolanaMirror(m)}
+                      className="rounded border border-border px-2 py-0.5 text-xs hover:border-accent"
+                    >
+                      {m.active ? 'Pause' : 'Resume'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSolanaMirror(m)}
+                      className="rounded border border-red-500/40 px-2 py-0.5 text-xs text-red-400 hover:bg-red-500/10"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted">No Solana wallets tracked yet. Add any base58 Solana wallet above to start receiving Helius swap alerts.</p>
+          )}
+        </div>
+      )}
 
       {userId && hasPendings && (
         <div className="space-y-2">
@@ -107,12 +330,20 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
           </div>
           {pendings.map((p, idx) => {
             const alpha = p.alpha_wallet || p.alphaWallet || '';
-            const amt = p.amount_in || '';
+            const amt = p.amount_in || p.scaled_amount || '';
             const ch = (p.chain || 'unknown').toUpperCase();
+            const tokenIn = p.token_in || p.tokenIn;
+            const tokenOut = p.token_out || p.tokenOut;
             return (
-              <div key={idx} className="flex items-center justify-between rounded bg-surface-2 px-3 py-2 text-sm">
+              <div key={p.id ?? idx} className="flex items-center justify-between rounded bg-surface-2 px-3 py-2 text-sm">
                 <div>
-                  <span className="font-medium">{ch}</span> <span className="text-muted">from</span> {alpha.slice(0, 10)}…
+                  <span className="font-medium">{ch}</span>{' '}
+                  <span className="text-muted">from</span> {alpha.slice(0, 10)}…
+                  {tokenIn && tokenOut && (
+                    <span className="ml-2 text-xs text-muted">
+                      {formatMint(tokenIn)} → {formatMint(tokenOut)}
+                    </span>
+                  )}
                   <span className="ml-2 text-muted">amt {amt}</span>
                 </div>
                 <button
@@ -138,17 +369,16 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
       )}
 
       {!userId && (
-        <p className="text-sm text-muted">Connect your wallet (MetaMask for BSC, Phantom for Solana) to see and execute instant mirrors for your address.</p>
+        <p className="text-sm text-muted">Connect your wallet (MetaMask for BSC, Phantom for Solana) to add tracked Solana wallets and execute instant mirrors for your address.</p>
       )}
 
-      {/* Always-visible instructions so users see "how" even without connecting */}
       <div className="pt-2 border-t border-border/60 text-xs space-y-1 text-muted">
         <p className="font-medium text-foreground">How to mirror Solana wallets:</p>
         <ol className="list-decimal list-inside space-y-0.5 pl-1">
           <li>Connect <strong>Phantom</strong> (or another Solana wallet) on the site.</li>
-          <li>Tracked elite Solana wallets (via Helius) will show pending mirrors here on the dashboard.</li>
-          <li>Click <strong>Mirror Now (Sign)</strong> — we prepare a Jupiter quote and tx client-side.</li>
-          <li>Review and sign in Phantom. You pay the Solana fees; we do not custody or pay anything.</li>
+          <li>Add any Solana alpha wallet above — it automatically syncs to our Helius SWAP webhook.</li>
+          <li>When that wallet swaps, a pending mirror appears here with the Jupiter quote ready.</li>
+          <li>Click <strong>Mirror Now (Sign)</strong> and sign in Phantom. You keep full custody and pay only Solana network fees.</li>
         </ol>
         <p className="font-medium text-foreground mt-2">How to mirror BSC wallets:</p>
         <ol className="list-decimal list-inside space-y-0.5 pl-1">
@@ -156,8 +386,6 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
           <li>When a tracked BSC alpha trades on PancakeSwap, a pending appears.</li>
           <li>Approve token (if needed) and sign the swap transaction directly.</li>
         </ol>
-        <p className="mt-2">This is the free, zero-backend-cost path using the live tracker. Separate from paid Pro mirrors on other chains. To get more Solana alphas tracked for instant mirroring, use the support chat or leaderboard to request.</p>
-        <p className="text-[10px] mt-1">The execute buttons and pending list only activate after connecting the right wallet. Data keyed to your address.</p>
       </div>
     </div>
   );

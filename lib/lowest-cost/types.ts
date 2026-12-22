@@ -1,6 +1,22 @@
 import type { VersionedTransaction } from '@solana/web3.js';
 import type { Eip1193Provider } from 'ethers';
 
+export interface SolanaMirrorCaps {
+  perTrade?: number | string;
+  dailyMax?: number | string;
+  slippageBps?: number;
+}
+
+export interface SolanaMirror {
+  id: number;
+  userId: string;
+  alphaWallet: string;
+  chain: 'solana';
+  active: boolean;
+  caps: SolanaMirrorCaps;
+  createdAt: number;
+}
+
 export interface PendingMirror {
   id: number;
   user_id: string;
@@ -14,6 +30,7 @@ export interface PendingMirror {
   amount_in?: string;
   amountIn?: string;
   scaled_amount?: string;
+  slippage_bps?: number;
   router?: string;
   decimals_in?: number;
   status?: string;
