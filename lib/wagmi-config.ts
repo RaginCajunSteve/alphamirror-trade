@@ -1,5 +1,5 @@
 import { createConfig, createStorage, http } from "wagmi";
-import { mainnet, base, baseSepolia, arbitrum, optimism } from "wagmi/chains";
+import { mainnet, base, baseSepolia, arbitrum, optimism, avalanche } from "wagmi/chains";
 import { injected, metaMask, walletConnect } from "wagmi/connectors";
 
 // Public client-side Reown / WalletConnect project ID (not a secret).
@@ -7,7 +7,7 @@ export const WALLETCONNECT_PROJECT_ID =
   process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "3d03addecc75f505f1afbc19bd1e8be8";
 
 export const wagmiConfig = createConfig({
-  chains: [mainnet, base, baseSepolia, arbitrum, optimism],
+  chains: [mainnet, base, baseSepolia, arbitrum, optimism, avalanche],
   connectors: [
     metaMask(),
     injected({ shimDisconnect: true }),
@@ -37,6 +37,7 @@ export const wagmiConfig = createConfig({
     [baseSepolia.id]: http(),
     [arbitrum.id]: http(),
     [optimism.id]: http(),
+    [avalanche.id]: http(),
   },
   storage: createStorage({
     storage: typeof window !== "undefined" ? window.localStorage : undefined,

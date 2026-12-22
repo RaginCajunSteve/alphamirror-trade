@@ -6,6 +6,8 @@ import { LiveMirrorGuide } from "@/components/LiveMirrorGuide";
 import { MirrorConfigForm } from "@/components/MirrorConfigForm";
 import { SolanaCopyPanel } from "@/components/SolanaCopyPanel";
 import { XrplCopyPanel } from "@/components/XrplCopyPanel";
+import { EvmDirectDexPanel } from "@/components/EvmDirectDexPanel";
+import { isDirectDexChain, type DirectDexChain } from "@/lib/lowest-cost/evm-direct-dex";
 import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { formatAddress } from "@/lib/scoring";
 import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
@@ -81,6 +83,8 @@ export default async function CopyWalletPage({
   const wallet = await getWalletBasicFromIndexer(address);
   if (!wallet) notFound();
 
+  const directDexChain = wallet.chainsActive.find((c): c is DirectDexChain => isDirectDexChain(c));
+
   return (
     <div className="space-y-8">
       <div>
@@ -88,6 +92,9 @@ export default async function CopyWalletPage({
         <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(wallet.address)}</h1>
         <p className="mt-2 text-muted">{wallet.strategy.archetype}</p>
       </div>
+      {directDexChain && (
+        <EvmDirectDexPanel alphaAddress={wallet.address} chain={directDexChain} />
+      )}
       <MirrorConfigForm alphaWallet={wallet.address} />
       <LiveMirrorGuide />
     </div>
