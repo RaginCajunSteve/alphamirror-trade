@@ -1,3 +1,4 @@
+import { executeBaseMirrorSwap } from "./base-swap.mjs";
 import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 /**
  * Cloudflare Cron Worker — watcher tick + keeper execution.
@@ -26,24 +27,9 @@ import {
   etherscanAvailable,
   etherscanGetOutgoingTxs,
   etherscanGetTransactionCount,
-  resolveAlphaTxHash,
 } from "./etherscan-client.mjs";
 
 const RPC_TIMEOUT_MS = 8_000;
-
-const mirrorRouterAbi = [
-  {
-    type: "function",
-    name: "executeMirror",
-    stateMutability: "nonpayable",
-    inputs: [
-      { name: "user", type: "address" },
-      { name: "alphaWallet", type: "address" },
-      { name: "alphaTxHash", type: "bytes32" },
-    ],
-    outputs: [],
-  },
-];
 
 const watchClientCache = new Map();
 const executionClientCache = new Map();
@@ -241,20 +227,9 @@ async function keeperTick(kv, env) {
 
       if (execClients) {
         try {
-          const alphaTxHash = resolveAlphaTxHash(entry);
-          const hash = await execClients.walletClient.writeContract({
-            address: execClients.router,
-            abi: mirrorRouterAbi,
-            functionName: "executeMirror",
-            args: [
-              getAddress(mirror.userAddress.toLowerCase()),
-              getAddress(mirror.alphaWallet.toLowerCase()),
-              alphaTxHash,
-            ],
+          await executeBaseMirrorSwap({
+            entry, exec, ...execClients, routerAddress: execClients.router, apiKey: env.ZERO_EX_API_KEY,
           });
-          exec.txHash = hash;
-          const receipt = await execClients.publicClient.waitForTransactionReceipt({ hash });
-          exec.status = receipt.status === "success" ? "recorded" : "failed";
         } catch {
           exec.status = "failed";
         }

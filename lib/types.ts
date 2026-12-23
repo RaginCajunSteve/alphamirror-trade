@@ -101,6 +101,9 @@ export interface MirrorExecution {
   platformFeeUsd: number;
   timestamp: string;
   txHash?: string;
+  buyToken?: string;
+  sellAmountUsdc?: string; // Raw token units serialized for JSON
+  buyAmount?: string;
   status: "simulated" | "recorded" | "executed" | "failed" | "pending_chain";
 }
 

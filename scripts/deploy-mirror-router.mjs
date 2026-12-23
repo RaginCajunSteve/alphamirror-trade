@@ -1,3 +1,4 @@
+import { BASE_USDC, ALLOWANCE_HOLDER } from "../workers/base-swap.mjs";
 /**
  * Deploy MirrorRouter to Base or Arbitrum mainnet (or Base Sepolia testnet).
  *
@@ -80,6 +81,9 @@ function compile() {
     language: "Solidity",
     sources: { "MirrorRouter.sol": { content: source } },
     settings: {
+      evmVersion: "shanghai",
+      viaIR: true,
+      optimizer: { enabled: true },
       outputSelection: { "*": { "*": ["abi", "evm.bytecode"] } },
     },
   };
@@ -124,6 +128,9 @@ if (!pk) {
 }
 
 const target = resolveDeployTarget();
+const usdc = target.key === "base" ? BASE_USDC : process.env.ROUTER_USDC;
+const swapTarget = target.key === "base" ? ALLOWANCE_HOLDER : process.env.ROUTER_SWAP_TARGET;
+if (!usdc || !swapTarget) throw new Error("Set ROUTER_USDC and ROUTER_SWAP_TARGET for this network");
 const account = privateKeyToAccount(pk.startsWith("0x") ? pk : `0x${pk}`);
 const keeper = process.env.KEEPER_ADDRESS ?? account.address;
 
@@ -149,7 +156,7 @@ const { abi, bytecode } = compile();
 const hash = await walletClient.deployContract({
   abi,
   bytecode: `0x${bytecode}`,
-  args: [keeper],
+  args: [keeper, usdc, swapTarget],
 });
 
 console.log("Deploy tx:", hash);

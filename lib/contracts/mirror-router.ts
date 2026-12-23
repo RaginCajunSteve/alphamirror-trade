@@ -1,3 +1,4 @@
+import { parseAbi } from "viem";
 import type { Chain as ViemChain } from "viem/chains";
 import type { Chain } from "../types";
 import {
@@ -14,27 +15,20 @@ export {
   liveExecutionSummary,
 } from "../execution-config";
 
-export const mirrorRouterAbi = [
-  {
-    type: "function",
-    name: "setMirrorConfig",
-    stateMutability: "nonpayable",
-    inputs: [
-      { name: "alphaWallet", type: "address" },
-      { name: "maxPerTradeUsd", type: "uint256" },
-      { name: "maxDailyUsd", type: "uint256" },
-      { name: "userRatioBps", type: "uint256" },
-    ],
-    outputs: [],
-  },
-  {
-    type: "function",
-    name: "pauseMirror",
-    stateMutability: "nonpayable",
-    inputs: [{ name: "alphaWallet", type: "address" }],
-    outputs: [],
-  },
-] as const;
+export const mirrorRouterAbi = parseAbi([
+  "constructor(address _keeper, address _usdc, address _initialSwapTarget)",
+  "function setMirrorConfig(address alphaWallet, uint256 maxPerTradeUsd, uint256 maxDailyUsd, uint256 userRatioBps)",
+  "function pauseMirror(address alphaWallet)",
+  "function unpauseMirror(address alphaWallet)",
+  "function supportsSwapExecution() pure returns (bool)",
+  "function setAllowedSwapTarget(address target, bool allowed)",
+  "function allowedSwapTargets(address) view returns (bool)",
+  "function executedSignals(bytes32) view returns (bool)",
+  "function usdc() view returns (address)",
+  "function executeMirror(address user, address alphaWallet, bytes32 alphaTxHash)",
+  "function executeMirrorSwap(address user, address alphaWallet, bytes32 alphaTxHash, address buyToken, uint256 sellAmountUsdc, uint256 minBuyAmount, address swapTarget, bytes swapData) returns (uint256 buyAmount)",
+  "event MirrorSwapExecuted(address indexed user, address indexed alpha, bytes32 indexed alphaTxHash, address buyToken, uint256 sellAmountUsdc, uint256 buyAmount)",
+]);
 
 export const erc20ApproveAbi = [
   {

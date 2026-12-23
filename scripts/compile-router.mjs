@@ -13,6 +13,9 @@ const input = {
   language: "Solidity",
   sources: { "MirrorRouter.sol": { content: source } },
   settings: {
+    evmVersion: "shanghai",
+    viaIR: true,
+    optimizer: { enabled: true },
     outputSelection: { "*": { "*": ["abi", "evm.bytecode"] } },
   },
 };

@@ -4,7 +4,8 @@ import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
  *
  * Env:
  *   POLL_MS=5000
- *   MIRROR_KEEPER_PRIVATE_KEY=0x...  (live executeMirror on deployed router)
+ *   MIRROR_KEEPER_PRIVATE_KEY=0x...
+ *   ZERO_EX_API_KEY=... (Base mainnet swaps)
  *   RPC_URL_BASE=...
  */
 
@@ -16,12 +17,11 @@ import {
   createPublicClient,
   createWalletClient,
   fallback,
-  getAddress,
   http,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base, baseSepolia } from "viem/chains";
-import { resolveAlphaTxHash } from "../workers/etherscan-client.mjs";
+import { executeBaseMirrorSwap } from "../workers/base-swap.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -39,20 +39,6 @@ function loadEnvLocal() {
   }
 }
 
-
-const mirrorRouterAbi = [
-  {
-    type: "function",
-    name: "executeMirror",
-    stateMutability: "nonpayable",
-    inputs: [
-      { name: "user", type: "address" },
-      { name: "alphaWallet", type: "address" },
-      { name: "alphaTxHash", type: "bytes32" },
-    ],
-    outputs: [],
-  },
-];
 
 async function readJson(file, fallback, dataDir = DATA_DIR) {
   try {
@@ -117,23 +103,11 @@ export async function processQueueItem(
     };
 
     if (mirror.mode === "live" && routerAddress && walletClient && publicClient) {
+      exec.pnlUsd = 0;
       try {
-        const alphaTxHash = resolveAlphaTxHash(entry);
-        const hash = await walletClient.writeContract({
-          address: routerAddress,
-          abi: mirrorRouterAbi,
-          functionName: "executeMirror",
-          args: [
-            getAddress(mirror.userAddress.toLowerCase()),
-            getAddress(mirror.alphaWallet.toLowerCase()),
-            alphaTxHash,
-          ],
+        await executeBaseMirrorSwap({
+          entry, exec, routerAddress, walletClient, publicClient, apiKey: process.env.ZERO_EX_API_KEY,
         });
-        exec.txHash = hash;
-        exec.pnlUsd = 0;
-        const receipt = await publicClient.waitForTransactionReceipt({ hash });
-        if (receipt.status !== "success") throw new Error("Transaction reverted");
-        exec.status = "recorded";
       } catch (err) {
         exec.status = "failed";
         console.error(`[error] live execute ${mirror.id}: ${err.message ?? err}`);
@@ -141,7 +115,7 @@ export async function processQueueItem(
     }
 
     if (exec.status === "failed") queueStatus = "failed";
-    if (exec.status === "recorded" && queueStatus !== "failed") queueStatus = "recorded";
+    else if (queueStatus !== "failed" && exec.status !== "simulated") queueStatus = exec.status;
     executions.push(exec);
 
     console.log(
