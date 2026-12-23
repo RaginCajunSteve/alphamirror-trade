@@ -1,4 +1,4 @@
-import { createPublicClient, encodeDeployData, http, keccak256, parseAbi, serializeTransaction } from "viem";
+import { BaseError, createPublicClient, encodeDeployData, http, keccak256, parseAbi, serializeTransaction } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import artifact from "../lib/contracts/mirror-router-artifact.json" with { type: "json" };
@@ -25,22 +25,54 @@ export async function handleDeployHook(request, env) {
   // KV is eventually consistent. Serialize overlapping requests within this isolate.
   if (busy) return conflict();
   busy = true;
+  const progress = { stage: "auth-done" };
   try {
-    return await deploy(env);
-  } catch {
-    // RPC and signing exceptions can contain sensitive inputs.
-    return new Response(null, { status: 500 });
+    return await deploy(env, progress);
+  } catch (err) {
+    return failure(progress.stage, err);
   } finally {
     busy = false;
   }
 }
 
-async function deploy(env) {
-  const key = env.MIRROR_KEEPER_PRIVATE_KEY.replace(/^0x/i, "");
+// Only fixed library text is safe. Even non-hex messages can echo inputs.
+const safeMessages = new Set([
+  "HTTP request failed.",
+  "The request took too long to respond.",
+  "An internal error was received.",
+  "An unknown RPC error occurred.",
+]);
+
+const safeNames = new Set([
+  "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "BaseError",
+  "HttpRequestError", "TimeoutError", "RpcRequestError", "InternalRpcError",
+  "UnknownRpcError", "InvalidParamsRpcError", "LimitExceededRpcError",
+  "EstimateGasExecutionError", "ContractFunctionExecutionError", "CallExecutionError",
+  "TransactionExecutionError", "WaitForTransactionReceiptTimeoutError",
+  "InvalidAddressError", "InvalidPrivateKeyError", "InvalidBytesLengthError",
+]);
+
+function failure(stage, err) {
+  const name = safeNames.has(err?.name) ? err.name : "Error";
+  const parts = [name];
+  const code = [err?.status, err?.code].find(Number.isSafeInteger);
+  if (code !== undefined) parts.push(code);
+  if (err instanceof BaseError && safeMessages.has(err.shortMessage)) parts.push(err.shortMessage);
+  return Response.json({ error: "failed", stage, name, short: parts.join(" ") }, { status: 500 });
+}
+
+async function deploy(env, progress) {
+  progress.stage = "load-key";
+  const raw = env.MIRROR_KEEPER_PRIVATE_KEY?.trim();
+  const key = raw?.replace(/^(["'])([\s\S]*)\1$/, "$2").trim().replace(/^0x/i, "");
+  if (!key) return Response.json({ stage: progress.stage }, { status: 409 });
+
+  progress.stage = "derive-account";
   const account = privateKeyToAccount(`0x${key}`);
   const deployer = account.address;
   if (deployer.toLowerCase() !== KEEPER.toLowerCase()) return conflict();
 
+  progress.stage = "kv-read";
   const kv = env.DATA_KV;
   const previous = await kv.get(KEY, "json");
   if (previous) {
@@ -48,16 +80,19 @@ async function deploy(env) {
     return Response.json(previous, { status: complete ? 200 : 409 });
   }
 
+  progress.stage = "chain-id";
   const client = createPublicClient({
     chain: base,
     transport: http(env.RPC_URL_BASE || "https://mainnet.base.org", { retryCount: 0 }),
   });
   if (await client.getChainId() !== base.id) return conflict();
+  progress.stage = "encode";
   const data = encodeDeployData({
     abi: artifact.abi,
     bytecode: `0x${artifact.bytecode}`,
     args: [deployer, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "0x0000000000001ff3684f28c67538d4d072c22734"],
   });
+  progress.stage = "rpc-reads";
   const [estimate, gasPrice, nonce, balance] = await Promise.all([
     client.estimateGas({ account: deployer, data }),
     client.getGasPrice(),
@@ -66,6 +101,7 @@ async function deploy(env) {
   ]);
   const gas = (estimate * 120n + 99n) / 100n;
   const tx = { type: "legacy", chainId: base.id, nonce, data, gas, gasPrice };
+  progress.stage = "l1-fee";
   // Base charges a separate L1 data fee in addition to execution gas.
   const l1Fee = await client.readContract({
     address: "0x420000000000000000000000000000000000000F",
@@ -73,14 +109,19 @@ async function deploy(env) {
     functionName: "getL1Fee",
     args: [serializeTransaction(tx)],
   });
+  progress.stage = "balance-check";
   if (balance < gas * gasPrice + (l1Fee * 120n + 99n) / 100n) return conflict();
 
+  progress.stage = "sign";
   const serializedTransaction = await account.signTransaction(tx);
   const txHash = keccak256(serializedTransaction);
   const sent = { txHash, deployer, status: "sent" };
+  progress.stage = "kv-mark";
   await kv.put(KEY, JSON.stringify(sent));
   const markedAt = Date.now();
+  progress.stage = "broadcast";
   await client.sendRawTransaction({ serializedTransaction });
+  progress.stage = "receipt";
   const receipt = await client.waitForTransactionReceipt({ hash: txHash, checkReplacement: false, timeout: 60_000 });
   if (receipt.transactionHash !== txHash) return conflict();
   const { contractAddress, blockNumber, gasUsed, effectiveGasPrice } = receipt;
@@ -90,6 +131,7 @@ async function deploy(env) {
     blockNumber: String(blockNumber), gasUsed: String(gasUsed),
     effectiveGasPrice: String(effectiveGasPrice), feeWei: String(gasUsed * effectiveGasPrice),
   };
+  progress.stage = "kv-final";
   // Workers KV accepts one write per second per key.
   const delay = 1100 - (Date.now() - markedAt);
   if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));

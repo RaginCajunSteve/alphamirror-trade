@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { decodeAbiParameters, keccak256, parseTransaction, recoverTransactionAddress, toHex } from "viem";
+import { BaseError, decodeAbiParameters, keccak256, parseTransaction, recoverTransactionAddress, toHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import artifact from "../lib/contracts/mirror-router-artifact.json" with { type: "json" };
 
@@ -69,7 +69,7 @@ function fixture(t, options = {}) {
       method, headers: auth ? { Authorization: "Bearer " + auth } : {},
     }), env, {});
   }
-  return { call, calls, sends, writes };
+  return { env, call, calls, sends, writes };
 }
 
 test("only the authenticated POST route reaches the keeper", async t => {
@@ -97,7 +97,10 @@ test("ambiguous broadcast stays locked and errors are redacted", async t => {
   const { call, sends, writes } = fixture(t, { fail: true });
   const response = await call();
   assert.equal(response.status, 500);
-  assert.equal(await response.text(), "");
+  assert.deepEqual(await response.json(), {
+    error: "failed", stage: "broadcast", name: "HttpRequestError",
+    short: "HttpRequestError HTTP request failed.",
+  });
   const retry = await call();
   assert.equal(retry.status, 409);
   assert.deepEqual(await retry.json(), writes[0]);
@@ -105,7 +108,7 @@ test("ambiguous broadcast stays locked and errors are redacted", async t => {
 });
 
 test("deploy once with expected creation data and return stored receipt", async t => {
-  const { call, sends, writes } = fixture(t, { key });
+  const { call, sends, writes } = fixture(t, { key: ` \n" ${key}\n" ` });
   const response = await call();
   assert.equal(response.status, 200);
   const record = await response.json();
@@ -128,4 +131,34 @@ test("deploy once with expected creation data and return stored receipt", async 
   assert.deepEqual(args.map(a => a.toLowerCase()), [
     keeper, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "0x0000000000001fF3684f28c67538d4D072C22734",
   ].map(a => a.toLowerCase()));
+});
+
+test("missing key stops before KV or RPC", async t => {
+  const { env, call, calls } = fixture(t);
+  delete env.MIRROR_KEEPER_PRIVATE_KEY;
+  const response = await call();
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { stage: "load-key" });
+  assert.deepEqual(calls, []);
+});
+
+test("quoted bare key reaches KV and diagnostics omit sensitive text", async t => {
+  const { env, call, calls } = fixture(t, { key: ` '\n${key.slice(2)}'\n` });
+  for (const message of [keeper, key, token]) {
+    env.DATA_KV.get = async () => { throw Object.assign(new BaseError(message), { code: -32000 }); };
+    const response = await call();
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      error: "failed", stage: "kv-read", name: "BaseError", short: "BaseError -32000",
+    });
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("untrusted error names are replaced and numeric status survives", async t => {
+  const { env, call } = fixture(t);
+  env.DATA_KV.get = async () => { throw { name: token, status: 503, message: key }; };
+  assert.deepEqual(await (await call()).json(), {
+    error: "failed", stage: "kv-read", name: "Error", short: "Error 503",
+  });
 });
