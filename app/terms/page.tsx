@@ -66,7 +66,7 @@ export default function TermsPage() {
       <section>
         <h2>4. Pro EVM mirror signals</h2>
         <p>
-          On Optimism, MirrorRouterV2 (0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851) is live, and the keeper can execute automated USDC/WETH swaps through allowlisted Uniswap V3 routers, with output sent to the user. On Base and Arbitrum, the deployed routers are event-only, and the keeper records mirror signals on-chain until swap-capable routers are deployed on those chains. Setup requests on-chain caps and a USDC allowance.
+          On Optimism, Base, and Arbitrum, swap-capable MirrorRouterV2 routers are live, and the keeper can execute automated USDC/WETH swaps through allowlisted Uniswap V3 routers with TWAP slippage protection, with output sent to the user. Setup requests on-chain caps and USDC/WETH allowances.
         </p>
         <ul>
           <li>Keeper transactions may fail or be delayed. Pause or remove a mirror to stop new signals.</li>

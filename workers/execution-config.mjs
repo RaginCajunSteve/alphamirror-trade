@@ -48,6 +48,9 @@ export function executionRouterAddress(chainKey, env) {
   if (chainKey === "base") {
     return baseMirrorRouterV2Address(env) ?? usableRouterAddress(env[meta.routerVar]);
   }
+  if (chainKey === "arbitrum") {
+    return arbitrumMirrorRouterV2Address(env) ?? usableRouterAddress(env[meta.routerVar]);
+  }
   return usableRouterAddress(env[meta.routerVar]);
 }
 
@@ -64,6 +67,21 @@ export function baseMirrorRouterV2Address(env) {
 export function baseRouterCapability(env) {
   if (baseMirrorRouterV2Address(env)) return "base-swap";
   if (usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS)) return "event-only";
+  return "none";
+}
+
+/**
+ * Swap-capable Arbitrum One MirrorRouterV2, set only once deployed, verified, and configured.
+ * Unset today, so Arbitrum stays on the legacy NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM router.
+ */
+export function arbitrumMirrorRouterV2Address(env) {
+  return usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2);
+}
+
+/** "swap-v2" only when NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2 is configured; otherwise event-only/none. */
+export function arbitrumRouterCapability(env) {
+  if (arbitrumMirrorRouterV2Address(env)) return "swap-v2";
+  if (usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM)) return "event-only";
   return "none";
 }
 
