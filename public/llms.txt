@@ -23,6 +23,12 @@
 - [Binance.US API documentation](https://docs.binance.us)
 - Official Binance AI agent skills: [binance-skills-hub](https://github.com/binance/binance-skills-hub) (vendored in this repo under `.agents/skills/`; see `.agents/skills/BINANCE-SKILLS-SOURCE.md`).
 
+## Base
+- Base is the default live execution network (Base mainnet, with Base Sepolia for testnet); live execution chains are Base, Arbitrum and Optimism. Users sign every transaction in their own wallet.
+- Official Base documentation index: [docs.base.org llms.txt](https://docs.base.org/llms.txt)
+- Official Base docs MCP server (public, no key): https://docs.base.org/mcp
+- Official Base agent skills: [base/skills](https://github.com/base/skills) (vendored in this repo under `.agents/skills/`; see `.agents/skills/BASE-SKILLS-SOURCE.md`).
+
 ## Legal
 - [Terms of Service](https://alphamirror.trade/terms)
 - [Privacy Policy](https://alphamirror.trade/privacy)

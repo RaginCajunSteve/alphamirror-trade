@@ -57,3 +57,17 @@ Rules that override the upstream skills: use them for reference and read-only re
 - BSC leaderboard discovery: `lib/indexer/binance-bsc-leaderboard.ts` reads the public Binance Web3 on-chain leaderboard (`https://web3.binance.com/bapi/defi/v1/public/wallet-direct/market/leaderboard/query?chainId=56...`), the address source used by the official `binance-onchain-copy-trader` skill (`baw leaderboard query -c 56`). Merged into `/api/leaderboard` (all-chains and `chain=bsc`), KV-cached 30 min, 4 s timeout, falls back to the unchanged leaderboard on any error. Wallet and copy pages fall back to these wallets via `findBinanceBscWallet`. Pages 0 and 2 are fetched (upstream pages 0 and 1 are identical), and each added wallet carries `binanceLeaderboardScore`, a deterministic version of the official `binance-leaderboard` skill's 6-dimension score (win rate, stability, drawdown, tags, PnL, follow-friendly); added wallets are ordered by that score.
 - Wallet holdings: `lib/indexer/binance-wallet-holdings.ts` reads Binance Web3 active positions (`/bapi/defi/v3/public/wallet-direct/buw/wallet/address/pnl/active-position-list/ai`, the official `query-address-info` positions endpoint that `binance-wallet-tracker` builds on) for BSC, Ethereum, Base and Solana wallet pages. KV-cached 10 min, 4 s timeout, hidden on any error.
 - Both are read-only public endpoints, verified reachable from US IPs. Tests: `tests/binance-bsc-leaderboard.test.mjs`.
+
+## Base AI tools and skills
+Official source: https://docs.base.org/get-started/resources-for-ai-agents (docs index https://docs.base.org/llms.txt)
+
+Documentation MCP server (public, no key or sign-in):
+- Base docs MCP: `https://docs.base.org/mcp` — Streamable HTTP; tools `search_base_documentation`, `query_docs_filesystem_base_documentation`, `submit_feedback`. Docs search only; it cannot touch wallets or funds.
+- Without MCP, use `https://docs.base.org/llms.txt` or `https://docs.base.org/llms-full.txt`; every docs page also has a `.md` version (append `.md` to the URL).
+- The former "Base MCP" wallet server moved to Coinbase Developer Platform as Wallet MCP (`https://wallet-mcp.coinbase.com`, OAuth, Coinbase Wallet sign-in). It can prepare sends and swaps, so it is not configured for this repo.
+
+Official skills vendored in this repo (unmodified upstream copies; see `.agents/skills/BASE-SKILLS-SOURCE.md` for the source commit):
+- `.agents/skills/build-on-base/` — Base development playbook: network config (Base mainnet 8453, Base Sepolia 84532), Foundry contract deploys and BaseScan verification, Builder Codes (ERC-8021) attribution, agent registration, running a node. Most relevant to Alpha Mirror: Base is the default execution chain (`lib/execution-config.ts`, `lib/network-config.ts`), the mirror router is `contracts/MirrorRouter.sol`, and Base scripts are in `scripts/*base*`.
+- `.agents/skills/vibenet/` — Base vibenet devnet (EIP-8130 native account abstraction, session keys, ERC-8168 gas sponsorship, 200ms blocks). Reference only; Alpha Mirror does not use vibenet.
+
+Rules that override the upstream skills: do not run `.agents/skills/build-on-base/scripts/register.sh` (it registers a wallet with the Base builder code API) or `.agents/skills/vibenet/scripts/setup-viem-8130.sh` (it installs a viem fork into the project) without the owner's yes. Never deploy contracts, bridge, or send transactions without the owner's explicit confirmation of that exact action. Alpha Mirror stays non-custodial: users sign in their own wallets.
