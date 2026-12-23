@@ -8,7 +8,7 @@ delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 process.env.STRIPE_PRO_PRICE_ID = "price_test";
 const secret = process.env.SESSION_SECRET = crypto.randomUUID();
 const { createSessionToken } = await import("../lib/wallet-auth.ts");
-const { effectivePlan, eligibleMirrors } = await import("../lib/subscription-status.ts");
+const { effectivePlan, eligibleMirrors, keeperVerifier } = await import("../lib/subscription-status.ts");
 const token = await createSessionToken(address, "evm", secret);
 const other = "0x" + "cd".repeat(20);
 
@@ -68,6 +68,39 @@ await call("mirrors", 402, live);
 const batch = [paper, { ...paper, mode: "live" }];
 assert.deepEqual(await eligibleMirrors(batch, async () => [record]), [paper]);
 assert.deepEqual(await eligibleMirrors([paper], () => assert.fail()), [paper]);
+const appCalls = [];
+let reply;
+const app = {
+  async fetch(url) {
+    appCalls.push(url);
+    return reply();
+  },
+};
+const cache = { read: async () => ({ status: "canceled", until: Date.now() + 60000 }) };
+const verifyApp = keeperVerifier(undefined, cache, app);
+const loadExpired = async () => [expired];
+assert.deepEqual(await eligibleMirrors([ownerLive], async () => [], verifyApp), [ownerLive]);
+assert.deepEqual(appCalls, []);
+reply = () => Response.json({ subscription: { plan: "free" } });
+assert.deepEqual(await eligibleMirrors(batch, loadExpired, verifyApp), [paper]);
+assert.deepEqual(appCalls, [`https://alphamirror.trade/api/subscriptions?user=${address}`]);
+reply = () => Response.json({ subscription: { plan: "pro" } });
+assert.equal(await verifyApp(expired.stripeSubscriptionId, expired), "active");
+assert.deepEqual(await eligibleMirrors(batch, loadExpired, verifyApp), batch);
+for (reply of [
+  () => { throw new Error("offline"); },
+  () => Response.json({ subscription: { plan: "free" } }, { status: 500 }),
+  () => new Response("invalid JSON"),
+  () => Response.json({}),
+]) {
+  assert.equal(await verifyApp(expired.stripeSubscriptionId, expired), undefined);
+  assert.deepEqual(await eligibleMirrors(batch, loadExpired, verifyApp), batch);
+}
+appCalls.length = 0;
+const verifyStripe = keeperVerifier("sk_test_fixture", cache, app);
+assert.deepEqual(await eligibleMirrors(batch, loadExpired, verifyStripe), [paper]);
+assert.deepEqual(appCalls, []);
+
 let requests = 0;
 stripe.subscriptions.retrieve = async id => {
   requests++;

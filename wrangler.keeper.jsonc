@@ -8,6 +8,7 @@
   "triggers": {
     "crons": ["*/2 * * * *"]
   },
+  "services": [{ "binding": "MAIN_APP", "service": "alpha-wallet-mirror" }],
   "kv_namespaces": [
     {
       "binding": "DATA_KV",

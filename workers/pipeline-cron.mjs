@@ -206,7 +206,7 @@ async function keeperTick(kv, env) {
     keeperVerifier(env.STRIPE_SECRET_KEY, {
       read: key => kvGet(kv, key, null),
       write: (key, entry) => kv.put(key, JSON.stringify(entry), { expirationTtl: 3600 }),
-    }),
+    }, env.MAIN_APP),
   );
   const executions = await kvGet(kv, "mirror-executions.json", []);
   const queue = await kvGet(kv, "mirror-queue.json", []);

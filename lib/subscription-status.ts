@@ -6,14 +6,14 @@ type Cache = {
   read(key: string): Promise<CacheEntry | null>;
   write(key: string, entry: CacheEntry): Promise<void>;
 };
-type Verify = (id: string) => Promise<string | undefined>;
+type Verify = (id: string, row: Subscription) => Promise<string | undefined>;
 
 export function missingSubscription(error: unknown) {
   return error instanceof Object && "code" in error && error.code === "resource_missing";
 }
 
-export function stripeVerifier(stripe: Stripe | null, cache: Cache): Verify {
-  return async id => {
+export function stripeVerifier(stripe: Stripe | null, cache: Cache) {
+  return async (id: string) => {
     if (!stripe) return;
     const key = `stripe-sub-verify-${encodeURIComponent(id)}.json`;
     const cached = await cache.read(key).catch(() => null);
@@ -32,8 +32,27 @@ export function stripeVerifier(stripe: Stripe | null, cache: Cache): Verify {
   };
 }
 
-export function keeperVerifier(secret: string | undefined, cache: Cache) {
-  if (!secret) return;
+type MainApp = { fetch(url: string): Promise<Response> };
+
+function appPlanVerifier(app: MainApp): Verify {
+  return async (_, row) => {
+    try {
+      const url = new URL("https://alphamirror.trade/api/subscriptions");
+      url.searchParams.set("user", row.userAddress);
+      const response = await app.fetch(url.href);
+      if (response.status !== 200) return;
+      const body = await response.json() as { subscription?: { plan?: unknown } };
+      if (body?.subscription?.plan === "free") return "canceled";
+      if (body?.subscription?.plan === "pro") return "active";
+    } catch {
+      // An unavailable plan follows the existing verification outage behavior.
+      return undefined;
+    }
+  };
+}
+
+export function keeperVerifier(secret: string | undefined, cache: Cache, app?: MainApp) {
+  if (!secret) return app && appPlanVerifier(app);
   return stripeVerifier(new Stripe(secret, {
     httpClient: Stripe.createFetchHttpClient(), maxNetworkRetries: 0, timeout: 5000,
   }), cache);
@@ -47,7 +66,7 @@ export async function effectivePlan(row: Subscription, verify?: Verify): Promise
   if (!row.expiresAt || Date.parse(row.expiresAt) > Date.now()) return "pro";
   if (!row.stripeSubscriptionId) return "free";
   if (!Number.isFinite(Date.parse(row.expiresAt))) return "pro";
-  const status = await verify?.(row.stripeSubscriptionId);
+  const status = await verify?.(row.stripeSubscriptionId, row);
   return status && ["missing", "canceled", "unpaid", "incomplete_expired"].includes(status)
     ? "free" : "pro";
 }
