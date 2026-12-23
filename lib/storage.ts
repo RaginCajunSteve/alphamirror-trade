@@ -1,4 +1,5 @@
-import { effectivePlan } from "./subscription-status";
+import { getStripe } from "@/lib/stripe";
+import { effectivePlan, stripeVerifier } from "./subscription-status";
 import { readDataJson, writeDataJson } from "./data-adapter";
 import type {
   FeedbackEntry,
@@ -127,18 +128,32 @@ export async function updateMirrorsStatus(
   return { updated, notFound, forbidden };
 }
 
+async function verifySubscription(id: string) {
+  return stripeVerifier(getStripe(), {
+    read: key => readDataJson(key, null),
+    write: writeDataJson,
+  })(id);
+}
+
 export async function getSubscription(userAddress: string): Promise<Subscription> {
+  return (await resolveSubscription(userAddress)).subscription;
+}
+
+export async function resolveSubscription(userAddress: string) {
   const subs = await readDataJson<Subscription[]>("subscriptions.json", []);
-  const found = subs.find(
-    (s) => sameOwner(s.userAddress, userAddress),
-  );
-  return (
-    found ? { ...found, plan: effectivePlan(found) } : {
-      userAddress,
-      plan: "free",
-      startedAt: new Date().toISOString(),
-    }
-  );
+  const row = subs.find(s => sameOwner(s.userAddress, userAddress));
+  if (!row) {
+    const subscription: Subscription = {
+      userAddress, plan: "free", startedAt: new Date().toISOString(),
+    };
+    return { subscription, stripeStatus: undefined };
+  }
+  let stripeStatus: string | undefined;
+  const plan = await effectivePlan(row, async id => {
+    stripeStatus = await verifySubscription(id);
+    return stripeStatus;
+  });
+  return { subscription: { ...row, plan }, stripeStatus };
 }
 
 export async function setSubscription(

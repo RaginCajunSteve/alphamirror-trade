@@ -1,8 +1,9 @@
-import { getAuthenticatedSession, matchesSession } from "@/lib/wallet-auth";
+import { missingSubscription } from "@/lib/subscription-status";
+import { authError, getAuthenticatedSession, matchesSession } from "@/lib/wallet-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { plans } from "@/lib/pricing";
 import { getStripe } from "@/lib/stripe";
-import { getSubscription, setSubscription } from "@/lib/storage";
+import { getSubscription, resolveSubscription, setSubscription } from "@/lib/storage";
 
 export async function GET(request: NextRequest) {
   const user = request.nextUrl.searchParams.get("user");
@@ -14,7 +15,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const wallet = await getAuthenticatedSession(request);
+  const wallet = await getAuthenticatedSession(request).catch(authError);
+  if (wallet instanceof Response) return wallet;
   if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json();
   if (body?.userAddress !== undefined && !matchesSession(wallet, body.userAddress)) {
@@ -26,14 +28,16 @@ export async function POST(request: NextRequest) {
   if (body?.plan !== "free") {
     return NextResponse.json({ error: "Invalid plan" }, { status: 400 });
   }
-  const { stripeSubscriptionId } = await getSubscription(wallet.sub);
-  if (stripeSubscriptionId) {
+  const { subscription: { stripeSubscriptionId }, stripeStatus } = await resolveSubscription(wallet.sub);
+  if (stripeSubscriptionId && stripeStatus !== "missing" && stripeStatus !== "canceled") {
     try {
       const stripe = getStripe();
       if (!stripe) throw new Error("Stripe unavailable");
       await stripe.subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: true });
-    } catch {
-      return NextResponse.json({ error: "Could not schedule cancellation" }, { status: 502 });
+    } catch (error) {
+      if (!missingSubscription(error)) {
+        return NextResponse.json({ error: "Could not schedule cancellation" }, { status: 502 });
+      }
     }
   }
   const subscription = await setSubscription(wallet.sub, "free");

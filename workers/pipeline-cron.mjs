@@ -1,4 +1,4 @@
-import { eligibleMirrors } from "../lib/subscription-status.ts";
+import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 /**
  * Cloudflare Cron Worker — watcher tick + keeper execution.
  * Deploy: npx wrangler deploy -c wrangler.keeper.jsonc
@@ -203,6 +203,10 @@ async function keeperTick(kv, env) {
   const mirrors = await eligibleMirrors(
     await kvGet(kv, "mirrors.json", []),
     () => kvGet(kv, "subscriptions.json", []),
+    keeperVerifier(env.STRIPE_SECRET_KEY, {
+      read: key => kvGet(kv, key, null),
+      write: (key, entry) => kv.put(key, JSON.stringify(entry), { expirationTtl: 3600 }),
+    }),
   );
   const executions = await kvGet(kv, "mirror-executions.json", []);
   const queue = await kvGet(kv, "mirror-queue.json", []);

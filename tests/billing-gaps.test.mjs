@@ -26,6 +26,9 @@ async function call(path, expected, body = {}, method = "POST", signed = true) {
 }
 for (const path of ["subscriptions", "stripe/checkout", "stripe/portal"]) {
   await call(path, 401, {}, "POST", false);
+  delete process.env.SESSION_SECRET;
+  await call(path, 503);
+  process.env.SESSION_SECRET = secret;
 }
 for (const path of ["subscriptions", "stripe/checkout"]) {
   await call(path, 403, { userAddress: other, plan: "free" });
@@ -54,8 +57,38 @@ await call("mirrors", 402, live);
 const batch = [paper, { ...paper, mode: "live" }];
 assert.deepEqual(await eligibleMirrors(batch, async () => [record]), [paper]);
 assert.deepEqual(await eligibleMirrors([paper], () => assert.fail()), [paper]);
+let requests = 0;
+stripe.subscriptions.retrieve = async id => {
+  requests++;
+  if (id === "sub_missing") throw Object.assign(new Error(), { code: "resource_missing" });
+  if (id === "sub_error") throw new Error("offline");
+  return { status: id === "sub_test" ? "active" : id.slice(4) };
+};
+record.stripeSubscriptionId = "sub_missing";
+record.expiresAt = new Date(Date.now() + 60000).toISOString();
+assert.equal(await getPlan(), "pro");
+assert.equal(requests, 0);
+record.expiresAt = new Date(0).toISOString();
+assert.equal(await getPlan(), "free");
+await call("mirrors", 402, live);
+assert.equal(requests, 1);
+stripe.subscriptions.update = async () => assert.fail("unexpected cancellation");
+for (const status of ["missing", "canceled"]) {
+  record.stripeSubscriptionId = "sub_" + status;
+  await call("subscriptions", 200, { plan: "free" });
+  assert.equal(await getPlan(), "free");
+  rows.set("subscriptions.json", [record]);
+}
+for (const status of ["unpaid", "incomplete_expired", "trialing", "past_due", "error"]) {
+  record.stripeSubscriptionId = "sub_" + status;
+  assert.equal(await getPlan(), ["unpaid", "incomplete_expired"].includes(status) ? "free" : "pro");
+}
 record.stripeSubscriptionId = "sub_test";
 record.stripeCustomerId = "cus_test";
+const before = requests;
+assert.equal(await getPlan(), "pro");
+assert.equal(await getPlan(), "pro");
+assert.equal(requests, before + 1);
 assert.equal(await getPlan(), "pro");
 assert.deepEqual(await eligibleMirrors(batch, async () => [record]), batch);
 const { mirror: { id } } = await call("mirrors", 200, live);

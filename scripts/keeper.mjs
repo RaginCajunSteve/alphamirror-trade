@@ -1,4 +1,4 @@
-import { eligibleMirrors } from "../lib/subscription-status.ts";
+import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 /**
  * Keeper — processes watcher queue into paper/live mirror executions.
  *
@@ -186,6 +186,10 @@ async function tick() {
   const mirrors = await eligibleMirrors(
     await readJson("mirrors.json", []),
     () => readJson("subscriptions.json", []),
+    keeperVerifier(process.env.STRIPE_SECRET_KEY, {
+      read: key => readJson(key, null),
+      write: (key, entry) => writeJson(key, entry, DATA_DIR),
+    }),
   );
   const routerAddress = process.env.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS;
   let walletClient;
