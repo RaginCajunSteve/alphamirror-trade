@@ -138,7 +138,7 @@ test("execution and keeper watch RPCs prefer Alchemy when the key is present", (
   assert.equal(watchRpcUrls("base", env)[0], "https://base-mainnet.g.alchemy.com/v2/test-alchemy-key");
 });
 
-for (const [chain, size, libDelay, workerDelay] of [["base", 10n, 60, 150], ["bsc", 10n, 30, 60]]) {
+for (const [chain, size, libDelay, workerDelay] of [["base", 200n, 60, 150], ["bsc", 200n, 30, 60]]) {
   test(`${chain} scans newest first with each wrapper's delay and worker callbacks`, async (t) => {
     const delays = [];
     t.mock.method(globalThis, "setTimeout", (fn, ms) => {
@@ -174,16 +174,17 @@ test("only the worker warns for skipped chunks, and both stop after six consecut
   const getLogs = t.mock.fn(async () => { throw new Error("unavailable"); });
   for (const logs of [libLogs, workerLogs]) {
     getLogs.mock.resetCalls();
-    assert.deepEqual(await logs.fetchLogsChunked({ getLogs }, {}, 1n, 500n, "base"), []);
+    assert.deepEqual(await logs.fetchLogsChunked({ getLogs }, {}, 1n, 2000n, "base"), []);
     assert.equal(getLogs.mock.callCount(), 6);
     assert.equal(warn.mock.callCount(), logs === workerLogs ? 6 : 0);
   }
 });
 
-test("Alchemy Free tier getLogs chunks stay at or under 10 blocks", () => {
+test("PAYG Alchemy getLogs chunks stay at or under the verified 200-block range", () => {
   for (const [chain, size] of Object.entries(libLogs.LOG_CHUNK_SIZE)) {
     if (size === 0n) continue;
-    assert.ok(size <= 10n, `${chain} chunk ${size}`);
+    assert.ok(size <= 200n, `${chain} chunk ${size}`);
+    assert.equal(size, 200n, `${chain} chunk ${size}`);
   }
 });
 

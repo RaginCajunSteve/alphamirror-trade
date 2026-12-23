@@ -14,6 +14,10 @@ import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
 import { getBinanceHoldings } from "@/lib/indexer/binance-wallet-holdings";
 import { BinanceHoldingsCard } from "@/components/BinanceHoldingsCard";
+import { getWalletTransferHistory } from "@/lib/indexer/wallet-transfer-history";
+import { WalletTransferHistory } from "@/components/WalletTransferHistory";
+import { getAlchemyPortfolio } from "@/lib/indexer/alchemy-portfolio";
+import { AlchemyHoldingsCard } from "@/components/AlchemyHoldingsCard";
 import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress, formatPct } from "@/lib/scoring";
 
@@ -111,7 +115,14 @@ export default async function WalletPage({
   const sameAcrossWindows = new Set(windows.map(fingerprint)).size === 1;
   const chainNames = chains.map((c) => chainLabels[c] ?? c).join(", ");
   const observedTrades = wallet.scores["90d"].tradeCount;
-  const binanceHoldings = await getBinanceHoldings(wallet.address, chains, await getDataContext());
+  const dataCtx = await getDataContext();
+  const binanceHoldings = await getBinanceHoldings(wallet.address, chains, dataCtx);
+  const transferHistory = isNonEvm
+    ? null
+    : await getWalletTransferHistory(wallet.address, chains, dataCtx);
+  const alchemyHoldings = isNonEvm
+    ? null
+    : await getAlchemyPortfolio(wallet.address, chains, dataCtx);
 
   return (
     <div className="space-y-8">
@@ -201,7 +212,7 @@ export default async function WalletPage({
       {!isNonEvm && wallet.enrichment.swapActivity.length > 0 && (
         <div className="rounded-xl border border-border bg-surface p-4">
           <p className="text-sm font-medium">
-            {isNonEvm ? "Indexer activity" : "Live indexer scan (ERC20 outbound)"}
+            Live indexer scan
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
             {wallet.enrichment.swapActivity.map((s) => (
@@ -214,6 +225,10 @@ export default async function WalletPage({
           </div>
         </div>
       )}
+
+      <WalletTransferHistory history={transferHistory} />
+
+      <AlchemyHoldingsCard data={alchemyHoldings} />
 
       <BinanceHoldingsCard data={binanceHoldings} />
 

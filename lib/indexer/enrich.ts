@@ -16,24 +16,25 @@ const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a
 const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
 /**
- * 45-block lookback fits 1rpc.io's 50-block cap, dRPC's 3-call free batch cap,
- * and Avalanche's 100-block total-batch cap (2 eth_getLogs * 45 = 90 <= 100).
+ * PAYG Alchemy eth_getLogs succeeded at 200 blocks. Public RPC fallbacks retry a
+ * shorter window if a provider still rejects the larger range.
  */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(10),
-  base: BigInt(10),
-  arbitrum: BigInt(10),
-  polygon: BigInt(10),
-  unichain: BigInt(10),
-  linea: BigInt(10),
-  optimism: BigInt(10),
-  bsc: BigInt(10),
-  avalanche: BigInt(10),
-  scroll: BigInt(10),
+  ethereum: BigInt(200),
+  base: BigInt(200),
+  arbitrum: BigInt(200),
+  polygon: BigInt(200),
+  unichain: BigInt(200),
+  linea: BigInt(200),
+  optimism: BigInt(200),
+  bsc: BigInt(200),
+  avalanche: BigInt(200),
+  scroll: BigInt(200),
   xrpl: BigInt(0),
   solana: BigInt(0),
   tron: BigInt(0),
 };
+const FALLBACK_LOOKBACK_BLOCKS = BigInt(45);
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -189,7 +190,7 @@ async function computeEnrichment(
         try {
           const latest = await getCachedBlockNumber(chain, env, 2_500);
           const toBlock = latest > BigInt(2) ? latest - BigInt(2) : latest;
-          const fromBlock = toBlock > BigInt(10) ? toBlock - BigInt(10) : BigInt(0);
+          const fromBlock = toBlock > FALLBACK_LOOKBACK_BLOCKS ? toBlock - FALLBACK_LOOKBACK_BLOCKS : BigInt(0);
           const [txRes, transferRes, swapRecipientRes] = await batchJsonRpc(
             chain,
             [

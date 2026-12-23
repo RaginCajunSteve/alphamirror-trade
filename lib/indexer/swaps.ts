@@ -7,18 +7,18 @@ import { detectUniswapV3Swaps } from "./uniswap-swaps";
 const RPC_TIMEOUT_MS = 4_000;
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-/** Recent window sized for fast per-request public-RPC enrichment. */
+/** Recent window sized for PAYG Alchemy getLogs, with public-RPC fallback in fastGetLogs. */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(10),
-  base: BigInt(10),
-  arbitrum: BigInt(10),
-  polygon: BigInt(10),
-  unichain: BigInt(10),
-  linea: BigInt(10),
-  optimism: BigInt(10),
-  bsc: BigInt(10),
-  avalanche: BigInt(10),
-  scroll: BigInt(10),
+  ethereum: BigInt(200),
+  base: BigInt(200),
+  arbitrum: BigInt(200),
+  polygon: BigInt(200),
+  unichain: BigInt(200),
+  linea: BigInt(200),
+  optimism: BigInt(200),
+  bsc: BigInt(200),
+  avalanche: BigInt(200),
+  scroll: BigInt(200),
   xrpl: BigInt(0),
   solana: BigInt(0),
   tron: BigInt(0),

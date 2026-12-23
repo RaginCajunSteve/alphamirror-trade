@@ -287,7 +287,7 @@ export async function fastGetLogs(
   env: RpcEnv = {},
   timeoutMs = 3_500,
 ): Promise<{ logs: RawRpcLog[]; blocksScanned: number }> {
-  const maxSpan = BigInt(10);
+  const maxSpan = BigInt(200);
   const cappedStart = toBlock > maxSpan && toBlock - fromBlock > maxSpan ? toBlock - maxSpan : fromBlock;
   let start = cappedStart;
   let span = toBlock >= start ? toBlock - start : BigInt(0);

@@ -5,6 +5,7 @@ import {
   alchemyTransfersAvailable,
 } from "./alchemy-tokentx.mjs";
 import { DISCOVERY_ROUTERS } from "./routers.mjs";
+import { verifiedDiscoveryRouters } from "./router-code.mjs";
 
 function isValidWallet(addr) {
   return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr);
@@ -17,7 +18,7 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
   const baseUrl = alchemyBaseUrl(chain, env);
   if (!baseUrl) return [];
 
-  const routers = DISCOVERY_ROUTERS[chain] ?? [];
+  const routers = await verifiedDiscoveryRouters(chain, DISCOVERY_ROUTERS[chain] ?? [], env);
   const found = new Map();
   const target = perRouter * routers.length * 3;
   const maxCount = `0x${Math.min(perRouter * 2, 1000).toString(16)}`;
@@ -38,6 +39,7 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
         category: ["erc20"],
         maxCount,
         order: "desc",
+        withMetadata: true,
       });
 
       for (const row of inbound) {

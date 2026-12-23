@@ -17,7 +17,7 @@ const STABLE_SYMBOLS = new Set([
   "USDE",
 ]);
 
-const WETH_SYMBOLS = new Set(["WETH", "ETH"]);
+const WETH_SYMBOLS = new Set(["WETH", "ETH", "SOL"]);
 const WBTC_SYMBOLS = new Set(["WBTC", "BTC"]);
 const ETH_USD_ESTIMATE = 3_500;
 const BTC_USD_ESTIMATE = 100_000;

@@ -1,6 +1,7 @@
 import { getAddress, parseAbiItem } from "viem";
 import { fetchLogsChunked, LOG_CHUNK_BUDGET_SIZE } from "./chunked-logs.mjs";
 import { DISCOVERY_ROUTERS, RPC_PRIMARY_CHAINS } from "./routers.mjs";
+import { verifiedDiscoveryRouters } from "./router-code.mjs";
 import { getRpcClient } from "./rpc-client.mjs";
 
 const transferEvent = parseAbiItem(
@@ -51,7 +52,7 @@ export async function discoverFromRoutersRpc(env, perRouter = 60, chains = RPC_P
   const found = new Map();
 
   for (const chain of chains) {
-    const routers = DISCOVERY_ROUTERS[chain] ?? [];
+    const routers = await verifiedDiscoveryRouters(chain, DISCOVERY_ROUTERS[chain] ?? [], env);
     const client = getRpcClient(chain, env);
     if (!client) continue;
 

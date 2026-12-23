@@ -25,6 +25,7 @@ export default function WalletLoading() {
       </div>
 
       <div className="h-48 rounded-2xl border border-border bg-surface" />
+      <div className="h-56 rounded-2xl border border-border bg-surface" />
     </div>
   );
 }
