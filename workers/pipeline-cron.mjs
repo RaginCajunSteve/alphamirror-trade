@@ -1,4 +1,3 @@
-import { handleDeployHook, handleRpcCheck } from "./base-router-deploy-hook.mjs";
 import { executeBaseMirrorSwap } from "./base-swap.mjs";
 import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 /**
@@ -289,14 +288,6 @@ async function keeperTick(kv, env) {
 }
 
 const worker = {
-  async fetch(request, env) {
-    if (request.method === "POST") {
-      const { pathname } = new URL(request.url);
-      if (pathname === "/__deploy-base-router-rpc-check") return handleRpcCheck(request);
-      if (pathname === "/__deploy-base-router-once") return handleDeployHook(request, env);
-    }
-    return new Response(null, { status: 404 });
-  },
   async scheduled(event, env, ctx) {
     const kv = env.DATA_KV;
     if (!kv) return;
