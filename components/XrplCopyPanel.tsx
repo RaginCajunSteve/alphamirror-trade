@@ -4,10 +4,24 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatAddress } from "@/lib/scoring";
 import {
+  ammSwapOut,
+  describeSimulateResult,
+  interpretValidatedTx,
+  issuerRequiresAuth,
+  midRate,
+  midRelativeSlippage,
+  oppositeBestRate,
   preflightXrplOffer,
-  quoteFromBookOffers,
+  walkFundedBookDepth,
+  xrpToDropsString,
   type BookOffer,
+  type TxOutcome,
 } from "@/lib/xrpl-dex-quote";
+
+/** A live quote older than this is treated as stale and must be refreshed before signing. */
+const QUOTE_MAX_AGE_MS = 60_000;
+const BOOK_DEPTH_LIMIT = 25;
+const LAST_LEDGER_OFFSET = 20;
 
 interface XrplPair {
   id: string;
@@ -74,11 +88,28 @@ interface XrplQuoteState {
   source: "book_offers" | "amm_info";
   offerCount: number;
   ammPoolNote?: string;
-  fundedDepthIn?: number;
+  /** Funded input capacity across the returned offers (input units). */
+  inputDepth?: number;
   unfundedOffers?: number;
+  /** Effective output-per-input fill price for the requested size. */
+  effectiveRate: number;
+  mid: number | null;
+  /** Fraction worse than mid (positive = worse). */
+  slippageVsMid: number | null;
+  partial: boolean;
+  unfilledIn: number;
+  offersUsed: number;
+  /** Inputs the quote was computed for; signing requires they still match. */
+  pairId: string;
+  amountKey: string;
+  fetchedAt: number;
+  validatedLedger: number | null;
+  warning?: string;
 }
 
-async function queryXrplRpc(method: string, params: Record<string, unknown>) {
+type ResultTone = "success" | "error" | "info";
+
+async function queryXrplRpc(method: string, params: Record<string, unknown>, opts?: { returnErrors?: boolean }) {
   let lastErr: unknown = null;
   for (const url of XRPL_PUBLIC_RPCS) {
     try {
@@ -89,12 +120,58 @@ async function queryXrplRpc(method: string, params: Record<string, unknown>) {
       });
       if (!res.ok) continue;
       const json = (await res.json()) as { result?: Record<string, unknown> };
-      if (json.result && json.result.status !== "error") return json.result;
+      if (json.result && (opts?.returnErrors || json.result.status !== "error")) return json.result;
     } catch (e) {
       lastErr = e;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("XRPL public RPC unavailable");
+}
+
+/** Pull a tx hash out of the various Crossmark / GemWallet response shapes. */
+function extractTxHash(res: unknown): string | null {
+  const seen = new Set<unknown>();
+  const walk = (v: unknown, depth: number): string | null => {
+    if (!v || typeof v !== "object" || depth > 6 || seen.has(v)) return null;
+    seen.add(v);
+    const o = v as Record<string, unknown>;
+    for (const k of ["hash", "txHash", "txid"]) {
+      const h = o[k];
+      if (typeof h === "string" && /^[0-9A-Fa-f]{64}$/.test(h)) return h.toUpperCase();
+    }
+    for (const child of Object.values(o)) {
+      const h = walk(child, depth + 1);
+      if (h) return h;
+    }
+    return null;
+  };
+  return walk(res, 0);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Poll public XRPL \`tx\` until the transaction is in a validated ledger (or timeout),
+ * then interpret meta.TransactionResult. Only validated results are final.
+ */
+async function waitForValidatedXrplResult(hash: string, timeoutMs = 45_000): Promise<TxOutcome> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const tx = await queryXrplRpc("tx", { transaction: hash, binary: false }, { returnErrors: true });
+      if (tx && tx.validated === true) {
+        return interpretValidatedTx(tx as { validated?: boolean; meta?: unknown });
+      }
+    } catch {
+      // transient RPC error: keep polling until the timeout
+    }
+    await sleep(2_000);
+  }
+  return {
+    kind: "pending",
+    message: "Submitted (hash " + hash + ") but not confirmed in a validated ledger within " + Math.round(timeoutMs / 1000) +
+      " s. This is NOT a confirmed fill; check the hash on an XRPL explorer before retrying.",
+  };
 }
 
 function parseXrplAmountValue(amt: unknown): number {
@@ -117,6 +194,8 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showXamanPanel, setShowXamanPanel] = useState(false);
+  const [resultTone, setResultTone] = useState<ResultTone>("info");
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const pair = useMemo(() => XRPL_PAIRS.find((p) => p.id === pairId) ?? XRPL_PAIRS[0], [pairId]);
 
@@ -143,78 +222,146 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
       const amtNum = Number(amountIn);
       if (!Number.isFinite(amtNum) || amtNum <= 0) throw new Error("Enter a positive amount");
 
-      const takerGets =
-        pair.side === "sell_xrp"
-          ? { currency: pair.currency, issuer: pair.issuer }
-          : { currency: "XRP" };
-      const takerPays =
-        pair.side === "sell_xrp"
-          ? { currency: "XRP" }
-          : { currency: pair.currency, issuer: pair.issuer };
+      const token = { currency: pair.currency, issuer: pair.issuer };
+      const xrp = { currency: "XRP" };
+      // Book we trade against: taker_gets = what we receive, taker_pays = what we pay.
+      const takerGets = pair.side === "sell_xrp" ? token : xrp;
+      const takerPays = pair.side === "sell_xrp" ? xrp : token;
 
-      const [bookRes, ammRes] = await Promise.allSettled([
-        queryXrplRpc("book_offers", { taker_gets: takerGets, taker_pays: takerPays, limit: 5 }),
-        queryXrplRpc("amm_info", {
-          asset: { currency: "XRP" },
-          asset2: { currency: pair.currency, issuer: pair.issuer },
-        }),
+      const [bookRes, oppRes, ammRes, ledgerRes] = await Promise.allSettled([
+        queryXrplRpc("book_offers", { taker_gets: takerGets, taker_pays: takerPays, limit: BOOK_DEPTH_LIMIT, ledger_index: "validated" }),
+        queryXrplRpc("book_offers", { taker_gets: takerPays, taker_pays: takerGets, limit: 5, ledger_index: "validated" }),
+        queryXrplRpc("amm_info", { asset: xrp, asset2: token, ledger_index: "validated" }),
+        queryXrplRpc("ledger", { ledger_index: "validated" }),
       ]);
 
-      let rate = 0;
-      let offerCount = 0;
-      let source: "book_offers" | "amm_info" = "book_offers";
-      let ammPoolNote: string | undefined;
+      let validatedLedger: number | null = null;
+      if (ledgerRes.status === "fulfilled") {
+        const idx = (ledgerRes.value?.ledger as { ledger_index?: number | string } | undefined)?.ledger_index ?? ledgerRes.value?.ledger_index;
+        const n = Number(idx);
+        if (Number.isFinite(n) && n > 0) validatedLedger = n;
+      }
 
+      let ammPoolNote: string | undefined;
+      let ammOut = 0;
+      let ammSpot = 0;
       if (ammRes.status === "fulfilled" && ammRes.value?.amm) {
         const amm = ammRes.value.amm as { amount?: unknown; amount2?: unknown; trading_fee?: number };
-        const xrpPool = parseXrplAmountValue(amm.amount);
-        const iouPool = parseXrplAmountValue(amm.amount2);
+        const a1 = amm.amount;
+        const a2 = amm.amount2;
+        const xrpPool = typeof a1 === "string" ? parseXrplAmountValue(a1) : parseXrplAmountValue(a2);
+        const iouPool = typeof a1 === "string" ? parseXrplAmountValue(a2) : parseXrplAmountValue(a1);
         if (xrpPool > 0 && iouPool > 0) {
-          ammPoolNote = `AMM pool: ${Math.round(xrpPool).toLocaleString()} XRP / ${Math.round(iouPool).toLocaleString()} ${pair.currencyLabel}`;
-          if (rate <= 0) {
-            rate = pair.side === "sell_xrp" ? iouPool / xrpPool : xrpPool / iouPool;
-            source = "amm_info";
-          }
+          ammPoolNote = "AMM pool: " + Math.round(xrpPool).toLocaleString() + " XRP / " + Math.round(iouPool).toLocaleString() + " " + pair.currencyLabel;
+          const [rIn, rOut] = pair.side === "sell_xrp" ? [xrpPool, iouPool] : [iouPool, xrpPool];
+          ammSpot = rOut / rIn;
+          ammOut = ammSwapOut(rIn, rOut, amtNum, Number(amm.trading_fee ?? 0));
         }
       }
 
-      let fundedDepthIn: number | undefined;
-      let unfundedOffers = 0;
-      if (bookRes.status === "fulfilled" && Array.isArray(bookRes.value?.offers)) {
-        // Official XRPL Trading skill (trading.md 3.0): ignore offers whose funded size is 0.
-        const offers = bookRes.value.offers as BookOffer[];
-        const bookQuote = quoteFromBookOffers(offers);
-        if (bookQuote) {
-          rate = bookQuote.rate;
-          source = "book_offers";
-          offerCount = bookQuote.liveOffers;
-          fundedDepthIn = bookQuote.fundedDepthIn;
-          unfundedOffers = bookQuote.unfundedOffers;
-        } else {
-          offerCount = 0;
-          unfundedOffers = offers.length;
-        }
-      }
+      const offers = bookRes.status === "fulfilled" && Array.isArray(bookRes.value?.offers) ? (bookRes.value.offers as BookOffer[]) : [];
+      const walk = walkFundedBookDepth(offers, amtNum);
+      const oppOffers = oppRes.status === "fulfilled" && Array.isArray(oppRes.value?.offers) ? (oppRes.value.offers as BookOffer[]) : [];
 
-      if (!Number.isFinite(rate) || rate <= 0) {
-        throw new Error("No active XRPL orderbook or AMM liquidity found for this pair");
-      }
+      let next: XrplQuoteState;
+      const common = { pairId: pair.id, amountKey: String(amtNum), fetchedAt: Date.now(), validatedLedger, ammPoolNote };
+      const inLabel = pair.side === "sell_xrp" ? "XRP" : pair.currencyLabel;
 
-      const estimatedOut = amtNum * rate;
-      const minOut = estimatedOut * (1 - slippagePct / 100);
-      setQuote({ rate, estimatedOut, minOut, source, offerCount, ammPoolNote, fundedDepthIn, unfundedOffers });
+      if (walk) {
+        // Size-aware: walk funded depth for the requested size (trading.md 3.4).
+        const mid = midRate(walk.bestRate, oppositeBestRate(oppOffers));
+        const warning = walk.partial
+          ? "Insufficient funded book depth for this size: only " + walk.filledIn.toFixed(4) + " of " + amtNum + " " + inLabel +
+            " can fill across the top " + BOOK_DEPTH_LIMIT + " offers. Reduce the amount, or the Immediate-or-Cancel order may only partly fill or be killed."
+          : undefined;
+        next = {
+          ...common,
+          rate: walk.bestRate,
+          effectiveRate: walk.effectiveRate,
+          estimatedOut: walk.estimatedOut,
+          minOut: walk.estimatedOut * (1 - slippagePct / 100),
+          source: "book_offers",
+          offerCount: walk.liveOffers,
+          inputDepth: walk.inputDepth,
+          unfundedOffers: walk.unfundedOffers,
+          mid,
+          slippageVsMid: walk.partial ? null : midRelativeSlippage(walk.effectiveRate, mid),
+          partial: walk.partial,
+          unfilledIn: walk.unfilledIn,
+          offersUsed: walk.offersUsed,
+          warning,
+        };
+      } else if (ammOut > 0) {
+        // AMM fallback only when the book has no funded depth.
+        next = {
+          ...common,
+          rate: ammSpot,
+          effectiveRate: ammOut / amtNum,
+          estimatedOut: ammOut,
+          minOut: ammOut * (1 - slippagePct / 100),
+          source: "amm_info",
+          offerCount: 0,
+          unfundedOffers: offers.length,
+          mid: ammSpot,
+          slippageVsMid: midRelativeSlippage(ammOut / amtNum, ammSpot),
+          partial: false,
+          unfilledIn: 0,
+          offersUsed: 0,
+          warning: "No funded order-book offers; estimate uses the AMM pool curve (including its trading fee).",
+        };
+      } else {
+        throw new Error("No funded XRPL orderbook depth or AMM liquidity found for this pair. Signing stays disabled until a live quote is available.");
+      }
+      setQuote(next);
     } catch (err) {
+      setQuote(null);
       setErrorMsg(err instanceof Error ? err.message : "Failed to quote XRPL orderbook/AMM");
     } finally {
       setQuoteLoading(false);
     }
   }
 
+  const amtNumNow = Number(amountIn);
+  const quoteMatchesInputs =
+    !!quote && quote.pairId === pair.id && Number.isFinite(amtNumNow) && quote.amountKey === String(amtNumNow);
+  const quoteFresh = quoteMatchesInputs && !!quote && nowMs - quote.fetchedAt <= QUOTE_MAX_AGE_MS;
+  const canSign = quoteFresh && !quoteLoading && !quote?.partial;
+  useEffect(() => {
+    if (!quote) return;
+    setNowMs(Date.now());
+    const t = setTimeout(() => setNowMs(Date.now()), Math.max(QUOTE_MAX_AGE_MS - (Date.now() - quote.fetchedAt), 0) + 50);
+    return () => clearTimeout(t);
+  }, [quote]);
+
+  const signBlockedReason = !quote
+    ? "Fetch a live XRPL quote before signing."
+    : !quoteMatchesInputs
+      ? "Amount or pair changed since the last quote. Fetch a fresh live quote before signing."
+      : !quoteFresh
+        ? "The live quote is older than 60 seconds. Fetch a fresh live quote before signing."
+        : quote?.partial
+          ? "Signing is disabled: the funded book depth cannot fill this size."
+          : null;
+
   const unsignedOfferTx = useMemo(() => {
     const amtNum = Number(amountIn);
-    const validAmt = Number.isFinite(amtNum) && amtNum > 0 ? amtNum : 10;
-    const minOut = quote ? quote.minOut : validAmt * (pair.side === "sell_xrp" ? 2.0 : 0.45);
+    const validAmt = Number.isFinite(amtNum) && amtNum > 0 ? amtNum : 0;
+    // No hardcoded fallback price: without a matching live quote the payload carries no minimum output.
+    const minOut = quote && quote.pairId === pair.id && quote.amountKey === String(amtNum)
+      ? quote.estimatedOut * (1 - slippagePct / 100)
+      : null;
     const account = connectedWallet?.address || "rYOUR_XRPL_ACCOUNT_ADDRESS";
+    const lls = quote?.validatedLedger && minOut !== null ? { LastLedgerSequence: quote.validatedLedger + LAST_LEDGER_OFFSET } : {};
+    const memos = [
+      {
+        Memo: {
+          MemoData: Array.from(new TextEncoder().encode("alphamirror:" + alphaAddress))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("")
+            .toUpperCase(),
+        },
+      },
+    ];
 
     // tfImmediateOrCancel (0x00020000 = 131072) protects against resting stale limit orders
     if (pair.side === "sell_xrp") {
@@ -222,22 +369,14 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
         TransactionType: "OfferCreate",
         Account: account,
         Flags: 131072,
-        TakerGets: String(Math.round(validAmt * 1_000_000)),
+        TakerGets: xrpToDropsString(validAmt),
         TakerPays: {
           currency: pair.currency,
           issuer: pair.issuer,
-          value: minOut.toFixed(6),
+          value: minOut === null ? "FETCH_LIVE_QUOTE_FIRST" : minOut.toFixed(6),
         },
-        Memos: [
-          {
-            Memo: {
-              MemoData: Array.from(new TextEncoder().encode(`alphamirror:${alphaAddress}`))
-                .map((b) => b.toString(16).padStart(2, "0"))
-                .join("")
-                .toUpperCase(),
-            },
-          },
-        ],
+        ...lls,
+        Memos: memos,
       };
     }
     return {
@@ -249,19 +388,11 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
         issuer: pair.issuer,
         value: validAmt.toFixed(6),
       },
-      TakerPays: String(Math.round(minOut * 1_000_000)),
-      Memos: [
-        {
-          Memo: {
-            MemoData: Array.from(new TextEncoder().encode(`alphamirror:${alphaAddress}`))
-              .map((b) => b.toString(16).padStart(2, "0"))
-              .join("")
-              .toUpperCase(),
-          },
-        },
-      ],
+      TakerPays: minOut === null ? "FETCH_LIVE_QUOTE_FIRST" : xrpToDropsString(minOut),
+      ...lls,
+      Memos: memos,
     };
-  }, [amountIn, quote, pair, connectedWallet, alphaAddress]);
+  }, [amountIn, quote, pair, connectedWallet, alphaAddress, slippagePct]);
 
   async function connectCrossmark() {
     setErrorMsg(null);
@@ -306,9 +437,35 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
     }
   }
 
+  function showResult(msg: string, tone: ResultTone) {
+    setResultTone(tone);
+    setStatusMsg(msg);
+  }
+
+  async function reportValidatedResult(hash: string | null, provider: string) {
+    if (!hash) {
+      showResult("Submitted via " + provider + ", but the wallet did not return a transaction hash, so the validated result could not be checked. Check your account on an XRPL explorer before retrying.", "info");
+      return;
+    }
+    showResult("Submitted via " + provider + ": " + hash + ". Waiting for a validated ledger result…", "info");
+    const outcome = await waitForValidatedXrplResult(hash);
+    const link = " https://livenet.xrpl.org/transactions/" + hash;
+    if (outcome.kind === "success") showResult("Confirmed via " + provider + " — " + outcome.message + link, "success");
+    else if (outcome.kind === "not_filled") showResult(outcome.message + link, "error");
+    else showResult(outcome.message, "info");
+  }
+
   async function signWithConnectedXrplWallet() {
     setErrorMsg(null);
     setStatusMsg(null);
+    if (!quoteFresh) {
+      setErrorMsg((signBlockedReason ?? "Fetch a live XRPL quote before signing."));
+      return;
+    }
+    if (quote?.partial) {
+      setErrorMsg(quote.warning ?? "Insufficient funded book depth for this size.");
+      return;
+    }
     if (!connectedWallet) {
       setShowXamanPanel(true);
       setStatusMsg("Connect Crossmark or GemWallet above, or sign the unsigned payload in Xaman (Xumm).");
@@ -326,15 +483,13 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
           xrpl?: { crossmark?: { async?: { signAndSubmitAndWait?: (tx: unknown) => Promise<{ response?: { data?: { resp?: { result?: { hash?: string } } } } }> } } };
         };
         const res = await w.xrpl?.crossmark?.async?.signAndSubmitAndWait?.(unsignedOfferTx);
-        const hash = res?.response?.data?.resp?.result?.hash;
-        setStatusMsg(hash ? `Signed & submitted via Crossmark: ${hash}` : "Submitted via Crossmark.");
+        await reportValidatedResult(extractTxHash(res), "Crossmark");
       } else if (connectedWallet.provider === "gemwallet") {
         const w = window as unknown as {
           gemWallet?: { submitTransaction?: (arg: { transaction: unknown }) => Promise<{ result?: { hash?: string } }> };
         };
         const res = await w.gemWallet?.submitTransaction?.({ transaction: unsignedOfferTx });
-        const hash = res?.result?.hash;
-        setStatusMsg(hash ? `Signed & submitted via GemWallet: ${hash}` : "Submitted via GemWallet.");
+        await reportValidatedResult(extractTxHash(res), "GemWallet");
       } else {
         setShowXamanPanel(true);
       }
@@ -370,14 +525,32 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
         issuer: pair.issuer,
       });
       const problems = [...check.problems];
-      try {
-        const sim = await queryXrplRpc("simulate", { tx_json: { ...unsignedOfferTx, Account: account } });
-        const code = sim?.engine_result as string | undefined;
-        if (code && code !== "tesSUCCESS") {
-          problems.push("Ledger simulation returned " + code + (sim?.engine_result_message ? " (" + sim.engine_result_message + ")" : "") + ".");
+
+      // RequireAuth: buying an issued token with no trust line yet fails (tecNO_AUTH) if the issuer requires authorization.
+      if (pair.side === "sell_xrp") {
+        const held = ((lines?.lines ?? []) as Array<{ currency: string; account: string }>).some((l) => l.account === pair.issuer);
+        if (!held) {
+          try {
+            const issuerInfo = await queryXrplRpc("account_info", { account: pair.issuer, ledger_index: "validated" });
+            const flags = (issuerInfo?.account_data as { Flags?: number } | undefined)?.Flags;
+            if (issuerRequiresAuth(flags)) {
+              problems.push(
+                "The " + pair.currencyLabel + " issuer " + pair.issuer + " requires authorization (lsfRequireAuth) and your account has no authorized trust line, so buying it would fail with tecNO_AUTH.",
+              );
+            }
+          } catch {
+            // issuer lookup unavailable: simulate below still catches authorization failures when supported.
+          }
         }
-      } catch {
-        // simulate unsupported by the public node: rely on the balance/trust-line checks above.
+      }
+
+      try {
+        const sim = await queryXrplRpc("simulate", { tx_json: { ...unsignedOfferTx, Account: account } }, { returnErrors: true });
+        const problem = describeSimulateResult(sim as Record<string, unknown> | undefined);
+        if (problem) problems.push(problem);
+      } catch (err) {
+        // Network failure reaching public nodes: rely on the balance/trust-line/RequireAuth checks above.
+        setStatusMsg("Ledger simulation unavailable (" + (err instanceof Error ? err.message : "network error") + "); used local balance, trust-line and reserve checks.");
       }
       return problems;
     } catch (err) {
@@ -387,6 +560,8 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
 
   // The old Xaman detect/xapp path returned 404; the Xaman site root is the live download/open page.
   const xamanDeepLink = "https://xaman.app/";
+  const inLabel = pair.side === "sell_xrp" ? "XRP" : pair.currencyLabel;
+  const outLabel = pair.side === "sell_xrp" ? pair.currencyLabel : "XRP";
 
   return (
     <div className="space-y-6">
@@ -483,42 +658,68 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !canSign}
             onClick={signWithConnectedXrplWallet}
-            className="rounded-xl bg-accent px-5 py-2 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
+            title={signBlockedReason ?? undefined}
+            className="rounded-xl bg-accent px-5 py-2 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? "Awaiting wallet signature…" : "Mirror Now (Sign XRPL OfferCreate)"}
           </button>
         </div>
 
-        {statusMsg && <p className="text-xs text-emerald-400">{statusMsg}</p>}
+        {signBlockedReason && (
+          <p className="text-xs text-amber-300" data-testid="xrpl-sign-blocked">{signBlockedReason}</p>
+        )}
+        {statusMsg && (
+          <p className={`text-xs ${resultTone === "success" ? "text-emerald-400" : resultTone === "error" ? "text-red-400" : "text-muted"}`}>{statusMsg}</p>
+        )}
         {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
 
-        {quote && (
+        {quote && quoteMatchesInputs && (
           <div className="rounded-xl border border-border/70 bg-surface-2 p-4 text-xs space-y-1.5">
             <div className="flex justify-between">
-              <span className="text-muted">Quote source</span>
-              <span className="font-mono">{quote.source} ({quote.offerCount} top offers)</span>
+              <span className="text-muted">Quote source (validated ledger{quote.validatedLedger ? " #" + quote.validatedLedger : ""})</span>
+              <span className="font-mono">
+                {quote.source === "book_offers"
+                  ? "book_offers (" + quote.offersUsed + " of " + quote.offerCount + " funded offers used)"
+                  : "amm_info (no funded book depth)"}
+              </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted">Estimated receive</span>
+              <span className="text-muted">Estimated receive (walked funded depth for your size)</span>
               <span className="font-mono font-semibold text-accent">
-                {quote.estimatedOut.toFixed(4)} {pair.side === "sell_xrp" ? pair.currencyLabel : "XRP"}
+                {quote.estimatedOut.toFixed(4)} {outLabel}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted">Effective fill price</span>
+              <span className="font-mono">
+                {quote.effectiveRate.toFixed(6)} {outLabel} per {inLabel}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted">Slippage vs mid</span>
+              <span className="font-mono">
+                {quote.slippageVsMid === null
+                  ? "n/a (mid unavailable or partial fill)"
+                  : (quote.slippageVsMid * 100).toFixed(3) + "%" + (quote.mid ? " (mid " + quote.mid.toFixed(6) + ")" : "")}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted">Min receive ({slippagePct}% slippage guardrail)</span>
               <span className="font-mono">
-                {quote.minOut.toFixed(4)} {pair.side === "sell_xrp" ? pair.currencyLabel : "XRP"}
+                {(quote.estimatedOut * (1 - slippagePct / 100)).toFixed(4)} {outLabel}
               </span>
             </div>
             {quote.ammPoolNote && <p className="text-muted">{quote.ammPoolNote}</p>}
-            {quote.fundedDepthIn !== undefined && (
+            {quote.inputDepth !== undefined && (
               <p className="text-muted">
-                Funded book depth (top offers): {quote.fundedDepthIn.toFixed(4)} {pair.side === "sell_xrp" ? pair.currencyLabel : "XRP"}
+                Funded book depth (top {BOOK_DEPTH_LIMIT} offers): {quote.inputDepth.toFixed(4)} {inLabel}
                 {quote.unfundedOffers ? " · ignored " + quote.unfundedOffers + " unfunded offer(s)" : ""}
               </p>
             )}
+            {quote.warning && <p className={quote.partial ? "text-red-400" : "text-amber-300"}>{quote.warning}</p>}
+            {!quoteFresh && <p className="text-amber-300">Quote is older than 60 seconds; refresh it before signing.</p>}
           </div>
         )}
 
@@ -526,17 +727,34 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
           <summary className="cursor-pointer font-medium text-foreground">
             Unsigned XRPL OfferCreate payload preview &amp; Xaman (Xumm) signing
           </summary>
+          {!canSign && (
+            <p className="mt-2 text-amber-300">
+              {signBlockedReason} The preview below has no minimum output until a live quote is loaded.
+            </p>
+          )}
+          {canSign && (
+            <p className="mt-2 text-muted">
+              {quote?.validatedLedger
+                ? "LastLedgerSequence is set to validated ledger #" + quote.validatedLedger + " + " + LAST_LEDGER_OFFSET + " = " + (quote.validatedLedger + LAST_LEDGER_OFFSET) + ", so the offer expires if it is not validated within about " + LAST_LEDGER_OFFSET + " ledgers (~1 minute)."
+                : "LastLedgerSequence could not be read; let Xaman autofill it before signing."}
+            </p>
+          )}
           <pre className="mt-2 overflow-x-auto rounded-lg bg-black/40 p-3 font-mono text-[11px] text-emerald-300">
             {JSON.stringify(unsignedOfferTx, null, 2)}
           </pre>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button
               type="button"
+              disabled={!canSign}
               onClick={() => {
+                if (!canSign) {
+                  setErrorMsg(signBlockedReason ?? "Fetch a live XRPL quote before copying.");
+                  return;
+                }
                 navigator.clipboard?.writeText(JSON.stringify(unsignedOfferTx, null, 2));
-                setStatusMsg("Copied unsigned XRPL OfferCreate JSON to clipboard.");
+                showResult("Copied unsigned XRPL OfferCreate JSON to clipboard.", "info");
               }}
-              className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-surface"
+              className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
             >
               Copy Unsigned Payload JSON
             </button>
@@ -577,8 +795,10 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
                 </div>
                 <button
                   type="button"
+                  disabled={busy || !canSign}
                   onClick={signWithConnectedXrplWallet}
-                  className="rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10"
+                  title={signBlockedReason ?? undefined}
+                  className="rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Mirror Now (Sign)
                 </button>

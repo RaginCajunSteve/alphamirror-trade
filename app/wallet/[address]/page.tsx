@@ -125,6 +125,13 @@ export default async function WalletPage({
 
       <EquityCurveChart points={wallet.equityCurve["90d"]} window="90d" />
 
+      {isXrpl && (
+        <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-xs text-amber-200" data-testid="xrpl-activity-estimate-note">
+          XRPL stats: ROI, risk-adjusted ROI, win rate and drawdown shown here are activity-based estimates derived from
+          observed XRPL DEX trade counts and volume. They are not measured profit-and-loss or realized win rates.
+        </p>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {sameAcrossWindows ? (
           <div className="rounded-xl border border-border bg-surface p-4 sm:col-span-2 lg:col-span-3">
