@@ -3,6 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatAddress } from "@/lib/scoring";
+import {
+  preflightXrplOffer,
+  quoteFromBookOffers,
+  type BookOffer,
+} from "@/lib/xrpl-dex-quote";
 
 interface XrplPair {
   id: string;
@@ -69,6 +74,8 @@ interface XrplQuoteState {
   source: "book_offers" | "amm_info";
   offerCount: number;
   ammPoolNote?: string;
+  fundedDepthIn?: number;
+  unfundedOffers?: number;
 }
 
 async function queryXrplRpc(method: string, params: Record<string, unknown>) {
@@ -171,17 +178,21 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
         }
       }
 
+      let fundedDepthIn: number | undefined;
+      let unfundedOffers = 0;
       if (bookRes.status === "fulfilled" && Array.isArray(bookRes.value?.offers)) {
-        const offers = bookRes.value.offers as Array<{ TakerGets?: unknown; TakerPays?: unknown }>;
-        offerCount = offers.length;
-        for (const o of offers) {
-          const gets = parseXrplAmountValue(o.TakerGets);
-          const pays = parseXrplAmountValue(o.TakerPays);
-          if (gets > 0 && pays > 0) {
-            rate = gets / pays;
-            source = "book_offers";
-            break;
-          }
+        // Official XRPL Trading skill (trading.md 3.0): ignore offers whose funded size is 0.
+        const offers = bookRes.value.offers as BookOffer[];
+        const bookQuote = quoteFromBookOffers(offers);
+        if (bookQuote) {
+          rate = bookQuote.rate;
+          source = "book_offers";
+          offerCount = bookQuote.liveOffers;
+          fundedDepthIn = bookQuote.fundedDepthIn;
+          unfundedOffers = bookQuote.unfundedOffers;
+        } else {
+          offerCount = 0;
+          unfundedOffers = offers.length;
         }
       }
 
@@ -191,7 +202,7 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
 
       const estimatedOut = amtNum * rate;
       const minOut = estimatedOut * (1 - slippagePct / 100);
-      setQuote({ rate, estimatedOut, minOut, source, offerCount, ammPoolNote });
+      setQuote({ rate, estimatedOut, minOut, source, offerCount, ammPoolNote, fundedDepthIn, unfundedOffers });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to quote XRPL orderbook/AMM");
     } finally {
@@ -305,6 +316,11 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
     }
     setBusy(true);
     try {
+      const problems = await runXrplPreflight(connectedWallet.address);
+      if (problems.length > 0) {
+        setErrorMsg("Pre-flight check failed: " + problems.join(" "));
+        return;
+      }
       if (connectedWallet.provider === "crossmark") {
         const w = window as unknown as {
           xrpl?: { crossmark?: { async?: { signAndSubmitAndWait?: (tx: unknown) => Promise<{ response?: { data?: { resp?: { result?: { hash?: string } } } } }> } } };
@@ -326,6 +342,46 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
       setErrorMsg(err instanceof Error ? err.message : "XRPL signing cancelled or failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function runXrplPreflight(account: string): Promise<string[]> {
+    // Guardrails from the official XRPL Trading skill: trust line, reserve, then simulate.
+    try {
+      const [info, lines, server] = await Promise.all([
+        queryXrplRpc("account_info", { account, ledger_index: "validated" }),
+        queryXrplRpc("account_lines", { account, ledger_index: "validated", limit: 400 }),
+        queryXrplRpc("server_info", {}),
+      ]);
+      const acct = info?.account_data as { Balance?: string; OwnerCount?: number } | undefined;
+      if (!acct) return ["Could not read your XRPL account " + account + "."];
+      const vl = ((server?.info as { validated_ledger?: { reserve_base_xrp?: number; reserve_inc_xrp?: number } } | undefined)?.validated_ledger ?? {});
+      const amtNum = Number(amountIn);
+      const check = preflightXrplOffer({
+        side: pair.side,
+        amountIn: Number.isFinite(amtNum) && amtNum > 0 ? amtNum : 0,
+        currencyLabel: pair.currencyLabel,
+        xrpBalanceDrops: Number(acct.Balance ?? 0),
+        ownerCount: Number(acct.OwnerCount ?? 0),
+        reserveBaseXrp: Number(vl.reserve_base_xrp ?? 1),
+        reserveIncXrp: Number(vl.reserve_inc_xrp ?? 0.2),
+        lines: (lines?.lines ?? []) as Array<{ currency: string; account: string; balance: string }>,
+        currency: pair.currency,
+        issuer: pair.issuer,
+      });
+      const problems = [...check.problems];
+      try {
+        const sim = await queryXrplRpc("simulate", { tx_json: { ...unsignedOfferTx, Account: account } });
+        const code = sim?.engine_result as string | undefined;
+        if (code && code !== "tesSUCCESS") {
+          problems.push("Ledger simulation returned " + code + (sim?.engine_result_message ? " (" + sim.engine_result_message + ")" : "") + ".");
+        }
+      } catch {
+        // simulate unsupported by the public node: rely on the balance/trust-line checks above.
+      }
+      return problems;
+    } catch (err) {
+      return ["Could not run XRPL pre-flight checks: " + (err instanceof Error ? err.message : "RPC error") + "."];
     }
   }
 
@@ -456,6 +512,12 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
               </span>
             </div>
             {quote.ammPoolNote && <p className="text-muted">{quote.ammPoolNote}</p>}
+            {quote.fundedDepthIn !== undefined && (
+              <p className="text-muted">
+                Funded book depth (top offers): {quote.fundedDepthIn.toFixed(4)} {pair.side === "sell_xrp" ? pair.currencyLabel : "XRP"}
+                {quote.unfundedOffers ? " · ignored " + quote.unfundedOffers + " unfunded offer(s)" : ""}
+              </p>
+            )}
           </div>
         )}
 
