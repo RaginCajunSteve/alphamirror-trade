@@ -62,3 +62,10 @@ button:active:not(:disabled),
     color: var(--accent-foreground);
   }
 }
+
+/* Inline links that are only underlined on hover are distinguished from surrounding text by
+   color alone (axe: link-in-text-block). Underline them so they are visually identifiable. */
+main a.hover\:underline {
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}

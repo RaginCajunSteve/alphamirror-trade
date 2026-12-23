@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { encodeFunctionData, maxUint256 } from "viem";
 import {
   DIRECT_DEX_CONFIG,
@@ -66,6 +66,7 @@ export function EvmDirectDexPanel({
   chain: DirectDexChain;
 }) {
   const cfg = DIRECT_DEX_CONFIG[chain];
+  const fieldId = useId();
   const [pairId, setPairId] = useState(cfg.pairs[0].id);
   const activePair = cfg.pairs.find((p) => p.id === pairId) ?? cfg.pairs[0];
   const [amount, setAmount] = useState(cfg.pairs[0].defaultAmount);
@@ -299,8 +300,9 @@ export function EvmDirectDexPanel({
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
-          <label className="block text-xs text-muted">Swap Pair</label>
+          <label htmlFor={`${fieldId}-pair`} className="block text-xs text-muted">Swap Pair</label>
           <select
+            id={`${fieldId}-pair`}
             value={pairId}
             onChange={(e) => handlePairChange(e.target.value)}
             className="mt-1 w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm"
@@ -314,8 +316,9 @@ export function EvmDirectDexPanel({
         </div>
 
         <div>
-          <label className="block text-xs text-muted">Amount ({activePair.tokenInSymbol})</label>
+          <label htmlFor={`${fieldId}-amount`} className="block text-xs text-muted">Amount ({activePair.tokenInSymbol})</label>
           <input
+            id={`${fieldId}-amount`}
             type="number"
             min="0"
             step="any"

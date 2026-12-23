@@ -8,6 +8,7 @@ import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { SupportChatWidget } from "@/components/SupportChatWidget";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { Footer } from "@/components/Footer";
+import { DialogNameFix } from "@/components/DialogNameFix";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -48,6 +49,7 @@ export default function RootLayout({
           <SupportChatWidget />
           <FeedbackWidget />
           <Footer />
+          <DialogNameFix />
         </Providers>
       </body>
     </html>

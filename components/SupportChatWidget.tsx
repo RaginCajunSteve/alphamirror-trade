@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const SupportChatPanel = dynamic(
   () => import("./SupportChatPanel").then((m) => m.SupportChatPanel),
@@ -22,6 +22,17 @@ type Props = {
 export function SupportChatWidget({ variant = "floating" }: Props) {
   const [open, setOpen] = useState(false);
 
+  // On phones the floating buttons are hidden (they covered page content); the header's
+  // mobile menu opens Help / Feedback through this event instead.
+  useEffect(() => {
+    if (variant !== "floating") return;
+    const onOpen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === "help") setOpen(true);
+    };
+    window.addEventListener("alphamirror:open-widget", onOpen);
+    return () => window.removeEventListener("alphamirror:open-widget", onOpen);
+  }, [variant]);
+
   if (variant === "embedded") {
     return (
       <div className="rounded-2xl border border-border bg-background overflow-hidden shadow-lg">
@@ -35,7 +46,8 @@ export function SupportChatWidget({ variant = "floating" }: Props) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-5 left-5 z-50 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium shadow-lg hover:border-accent/50 transition-colors"
+        aria-label="Help"
+        className="fixed bottom-5 left-5 z-50 hidden rounded-full md:block border border-border bg-surface px-4 py-2.5 text-sm font-medium shadow-lg hover:border-accent/50 transition-colors"
       >
         Help
       </button>

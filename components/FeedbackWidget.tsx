@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { TurnstileWidget } from "./TurnstileWidget";
 
 const categories = [
@@ -23,6 +23,19 @@ export function FeedbackWidget() {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [feedbackId, setFeedbackId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === "feedback") {
+        setOpen(true);
+        setStatus("idle");
+        setFeedbackId(null);
+        setTurnstileToken(null);
+      }
+    };
+    window.addEventListener("alphamirror:open-widget", onOpen);
+    return () => window.removeEventListener("alphamirror:open-widget", onOpen);
+  }, []);
 
   const onTurnstileToken = useCallback((token: string | null) => {
     setTurnstileToken(token);
@@ -57,13 +70,14 @@ export function FeedbackWidget() {
   return (
     <>
       <button
+        aria-label="Feedback"
         onClick={() => {
           setOpen(true);
           setStatus("idle");
           setFeedbackId(null);
           setTurnstileToken(null);
         }}
-        className="fixed bottom-5 right-5 z-50 rounded-full bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-lg shadow-accent/20 hover:bg-accent/90 transition-colors"
+        className="fixed bottom-5 right-5 z-50 hidden rounded-full md:block bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-lg shadow-accent/20 hover:bg-accent/90 transition-colors"
       >
         Feedback
       </button>
