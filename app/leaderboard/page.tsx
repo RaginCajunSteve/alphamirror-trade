@@ -22,6 +22,9 @@ const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
   { key: "optimism", label: "Optimism" },
   { key: "bsc", label: "BSC" },
   { key: "avalanche", label: "Avalanche" },
+  { key: "unichain", label: "Unichain" },
+  { key: "linea", label: "Linea" },
+  { key: "scroll", label: "Scroll" },
 ];
 
 const CLIENT_CACHE_TTL_MS = 2 * 60_000;

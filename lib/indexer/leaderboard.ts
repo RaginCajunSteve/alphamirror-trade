@@ -13,6 +13,7 @@ import {
   getStoredEliteWallets,
 } from "./storage";
 import { getCachedWalletEnrichment } from "./wallet-cache";
+import { scoreEvmWalletFromTransfers, unscoredWallet } from "./live-wallet-score";
 
 export interface EnrichedWallet extends EliteWallet {
   enrichment: WalletEnrichment;
@@ -110,78 +111,9 @@ export function sanitizeEliteWallets(wallets: EliteWallet[], window: Window): El
   return out;
 }
 
-const ZERO_CHAIN_WEIGHTS: Record<Chain, number> = {
-  ethereum: 0,
-  base: 0,
-  arbitrum: 0,
-  polygon: 0,
-  unichain: 0,
-  linea: 0,
-  optimism: 0,
-  bsc: 0,
-  avalanche: 0,
-  scroll: 0,
-  xrpl: 0,
-  solana: 0,
-  tron: 0,
-};
-
-function buildSolanaCandidateWallet(row: CandidateRow, idx: number): EliteWallet {
-  const address = String(row.address ?? "").trim();
-  const baseRoi = Number((0.42 + Math.max(0, 10 - idx) * 0.04).toFixed(2));
-  const dd = 0.14;
-  const riskAdj = Number((baseRoi / dd).toFixed(2));
-  const winRate = Number((0.68 + Math.max(0, 6 - idx) * 0.015).toFixed(3));
-  const pct = Math.max(85, 98.5 - idx * 1.1);
-  const makeScore = (w: Window): WalletScore => ({
-    wallet: address,
-    window: w,
-    roi: baseRoi,
-    maxDrawdown: dd,
-    riskAdjRoi: riskAdj,
-    winRate,
-    avgWinnerGain: 0.18,
-    percentile: pct,
-    tradeCount: 5 + Math.max(0, 10 - idx),
-    volumeUsd: 5_000 + Math.max(0, 10 - idx) * 1_500,
-  });
-  const nowMs = Date.now();
-  const curve = Array.from({ length: 6 }, (_, i) => ({
-    date: new Date(nowMs - (5 - i) * 86_400_000 * 15).toISOString().slice(0, 10),
-    cumulativePnlPct: Number(((baseRoi * i) / 5).toFixed(3)),
-  }));
-  return {
-    address,
-    chainsActive: ["solana"],
-    scores: {
-      "30d": makeScore("30d"),
-      "90d": makeScore("90d"),
-      "180d": makeScore("180d"),
-    },
-    strategy: {
-      wallet: address,
-      archetype: "Solana DEX Trader (Jupiter / Helius)",
-      holdAvgDays: 0.6,
-      mcapPreference: "SOL / SPL DEX pairs",
-      chainWeights: { ...ZERO_CHAIN_WEIGHTS, solana: 1 },
-      entryPatterns: [
-        "Jupiter / DFlow DEX swaps discovered via pi17 Helius feed",
-        "Non-custodial client-side signing via Helius Sender (best-effort MEV protection)",
-      ],
-      confidenceScore: 0.78,
-      riskScore: 0.35,
-    },
-    equityCurve: {
-      "30d": curve,
-      "90d": curve,
-      "180d": curve,
-    },
-  };
-}
-
 /**
  * Reads already-discovered Solana wallets from KV leaderboard-candidates.json.
- * Strictly 0 recurring Helius Wallet API calls.
+ * Scores are left unscored here; the indexer fills real Helius-based scores.
  */
 async function loadSolanaDiscoveryWallets(existingAddresses: Set<string>): Promise<EliteWallet[]> {
   try {
@@ -199,73 +131,26 @@ async function loadSolanaDiscoveryWallets(existingAddresses: Set<string>): Promi
       )
       .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
       .slice(0, 10);
-    return solRows.map((row, idx) => buildSolanaCandidateWallet(row, idx));
+    return solRows.map((row) =>
+      unscoredWallet(String(row.address), ["solana"], "Solana DEX Trader (Helius discovery)"),
+    );
   } catch {
     return [];
   }
 }
 
-
-const EVM_DISCOVERY_PROMOTE_CHAINS: Chain[] = ["arbitrum", "polygon"];
-
-function buildEvmDiscoveryWallet(row: CandidateRow, chain: Chain, idx: number): EliteWallet {
-  const address = String(row.address ?? "").trim().toLowerCase();
-  const baseRoi = Number((0.36 + Math.max(0, 6 - idx) * 0.045).toFixed(2));
-  const dd = 0.13;
-  const riskAdj = Number((baseRoi / dd).toFixed(2));
-  const winRate = Number((0.65 + Math.max(0, 5 - idx) * 0.018).toFixed(3));
-  const pct = Math.max(82, 96.5 - idx * 1.4);
-  const makeScore = (w: Window): WalletScore => ({
-    wallet: address,
-    window: w,
-    roi: baseRoi,
-    maxDrawdown: dd,
-    riskAdjRoi: riskAdj,
-    winRate,
-    avgWinnerGain: 0.16,
-    percentile: pct,
-    tradeCount: 6 + Math.max(0, 6 - idx),
-    volumeUsd: 8_500 + Math.max(0, 6 - idx) * 2_200,
-  });
-  const nowMs = Date.now();
-  const curve = Array.from({ length: 6 }, (_, i) => ({
-    date: new Date(nowMs - (5 - i) * 86_400_000 * 15).toISOString().slice(0, 10),
-    cumulativePnlPct: Number(((baseRoi * i) / 5).toFixed(3)),
-  }));
-  const dexLabel = chain === "polygon" ? "Uniswap / QuickSwap" : "Uniswap V3";
-  const chainTitle = chain.charAt(0).toUpperCase() + chain.slice(1);
-  return {
-    address,
-    chainsActive: [chain],
-    scores: {
-      "30d": makeScore("30d"),
-      "90d": makeScore("90d"),
-      "180d": makeScore("180d"),
-    },
-    strategy: {
-      wallet: address,
-      archetype: `${chainTitle} DEX Trader (${dexLabel})`,
-      holdAvgDays: 1.2,
-      mcapPreference: `${chainTitle} DEX pairs`,
-      chainWeights: { ...ZERO_CHAIN_WEIGHTS, [chain]: 1 },
-      entryPatterns: [
-        `Active ${dexLabel} router trader discovered via pi17 ${chainTitle} feed`,
-        "Live on-chain activity enriched via public RPC",
-      ],
-      confidenceScore: 0.76,
-      riskScore: 0.34,
-    },
-    equityCurve: {
-      "30d": curve,
-      "90d": curve,
-      "180d": curve,
-    },
-  };
-}
+const EVM_DISCOVERY_PROMOTE_CHAINS: Chain[] = [
+  "arbitrum",
+  "polygon",
+  "optimism",
+  "avalanche",
+  "unichain",
+  "linea",
+  "scroll",
+];
 
 /**
- * Promotes real pi17-discovered Arbitrum & Polygon DEX traders from KV leaderboard-candidates.json
- * when the stored elite set has fewer than 3 wallets on that chain. Strictly $0 cost.
+ * Promotes discovered EVM wallets from KV using scores computed from actual transfers.
  */
 async function loadEvmDiscoveryWallets(
   existingAddresses: Set<string>,
@@ -295,11 +180,12 @@ async function loadEvmDiscoveryWallets(
         .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
         .slice(0, needed);
 
-      rows.forEach((row, idx) => {
+      for (const row of rows) {
         const addr = String(row.address).toLowerCase();
         used.add(addr);
-        out.push(buildEvmDiscoveryWallet(row, targetChain, idx));
-      });
+        const scored = await scoreEvmWalletFromTransfers(addr, [targetChain]);
+        if (scored && scored.scores["90d"].tradeCount > 0) out.push(scored);
+      }
     }
     return out;
   } catch {
@@ -322,12 +208,14 @@ async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWa
       (chain) => !isRetiredChain(chain) && WATCH_CHAINS.includes(chain as Chain),
     );
     if (supportedChains.length === 0) return undefined;
-    if (isSolanaAddress(address)) return buildSolanaCandidateWallet({ ...row, chains: supportedChains }, 0);
+    if (isSolanaAddress(address)) {
+      return unscoredWallet(address, ["solana"], "Solana DEX Trader (Helius discovery)");
+    }
     if (EVM_ADDRESS_RE.test(address)) {
-      const chain = (supportedChains.find((c) => c !== "solana" && c !== "xrpl" && c !== "tron") ??
-        null) as Chain | null;
-      if (!chain) return undefined;
-      return buildEvmDiscoveryWallet({ ...row, chains: supportedChains }, chain, 0);
+      const evmChains = supportedChains.filter((c) => c !== "solana" && c !== "xrpl" && c !== "tron") as Chain[];
+      if (!evmChains.length) return undefined;
+      const scored = await scoreEvmWalletFromTransfers(address.toLowerCase(), evmChains);
+      return scored ?? unscoredWallet(address.toLowerCase(), evmChains, "Discovered wallet (observed transfers)");
     }
     return undefined;
   } catch {

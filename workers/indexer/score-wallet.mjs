@@ -23,6 +23,11 @@ const ETH_USD_ESTIMATE = 3_500;
 const BTC_USD_ESTIMATE = 100_000;
 const MIN_TRADE_USD = 8;
 
+const SOLANA_STABLE_MINTS = new Set([
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+]);
+
 /** Known stable / WETH contracts for USD estimation when symbol is missing (RPC logs). */
 const TOKEN_USD_KIND = {
   "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": "stable",
@@ -36,15 +41,15 @@ const TOKEN_USD_KIND = {
   "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8": "stable",
   "0x4200000000000000000000000000000000000006": "weth",
   "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f": "wbtc",
-  "0xcbbtc0000000000000000000000000000000006": "wbtc",
+  "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": "wbtc",
   "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599": "wbtc",
   // Polygon
   "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359": "stable",
   "0x2791bca1f2de4661ed88a30c99a7a9449aa84174": "stable",
   "0x7ceb23fd6bc0add59e62ac25578270cff1b9f619": "weth",
   // Linea
-  "0x176211869ca2b568f2a7d4ee941e073a821ee58ff": "stable",
-  "0xe5d7c2a44ffddf6b295a15c148167daaaf5bb34": "weth",
+  "0x176211869ca2b568f2a7d4ee941e073a821ee1ff": "stable",
+  "0xe5d7c2a44ffddf6b295a15c148167daaaf5cf34f": "weth",
   // Optimism
   "0x0b2c639c533813f4aa9d7837caf62653d097ff85": "stable",
   "0x7f5c764cbc14f9669b88837ca1490cca17c31607": "stable",
@@ -64,13 +69,17 @@ const TOKEN_USD_KIND = {
 
 export function transferUsdEstimate(transfer) {
   const sym = (transfer.tokenSymbol || "").toUpperCase();
-  const contract = transfer.contractAddress?.toLowerCase();
-  const kind = contract ? TOKEN_USD_KIND[contract] : null;
-  const decimals = Number(transfer.tokenDecimal ?? 18);
+  const contract = transfer.contractAddress ?? "";
+  const contractKey = contract.toLowerCase();
+  const kind = contractKey ? TOKEN_USD_KIND[contractKey] : null;
+  const decimals = Number(transfer.tokenDecimal ?? (transfer.chain === "solana" ? 9 : 18));
   const raw = BigInt(transfer.value ?? "0");
   const amount = Number(raw) / 10 ** decimals;
   if (amount <= 0) return 0;
-  if (STABLE_SYMBOLS.has(sym) || kind === "stable") return amount;
+  const quoted = Number(transfer.priceUsd);
+  if (Number.isFinite(quoted) && quoted > 0) return amount * quoted;
+  if (SOLANA_STABLE_MINTS.has(contract) || STABLE_SYMBOLS.has(sym) || kind === "stable") return amount;
+  if (transfer.chain === "solana" || sym === "SOL") return 0;
   if (WETH_SYMBOLS.has(sym) || kind === "weth") return amount * ETH_USD_ESTIMATE;
   if (WBTC_SYMBOLS.has(sym) || kind === "wbtc") return amount * BTC_USD_ESTIMATE;
   return 0;

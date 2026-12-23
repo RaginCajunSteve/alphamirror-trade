@@ -1,11 +1,11 @@
 import { etherscanAvailable, etherscanGetAccountTxs } from "../etherscan-client.mjs";
 import { discoverFromRoutersAlchemy } from "./alchemy-discover.mjs";
-import { alchemyChainReady, alchemyReadyChains } from "./alchemy-tokentx.mjs";
+import { alchemyChainReady } from "./alchemy-tokentx.mjs";
+import { verifiedDiscoveryRouters } from "./router-code.mjs";
 import { discoverFromRoutersRpc } from "./rpc-discover.mjs";
 import { getWalletTokenTransfers } from "./transfer-fetch.mjs";
 import {
   ALCHEMY_DISCOVERY_CHAINS,
-  ALCHEMY_PRIMARY_CHAINS,
   DISCOVERY_ROUTERS,
   ETHERSCAN_CHAINS,
   ETHERSCAN_DISCOVERY_CHAINS,
@@ -26,12 +26,13 @@ function isValidWallet(addr) {
   return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr);
 }
 
-async function discoverFromRoutersEtherscan(env, perRouter = 40) {
+async function discoverFromRoutersEtherscan(env, perRouter = 40, skipChains = new Set()) {
   const found = new Map();
 
   for (const chain of ETHERSCAN_DISCOVERY_CHAINS) {
+    if (skipChains.has(chain)) continue;
     if (!etherscanAvailable(env, chain)) continue;
-    for (const router of DISCOVERY_ROUTERS[chain] ?? []) {
+    for (const router of await verifiedDiscoveryRouters(chain, DISCOVERY_ROUTERS[chain] ?? [], env)) {
       env.indexerBudget?.noteCall();
       try {
         const txs = await etherscanGetAccountTxs(env, chain, router, 100);
@@ -62,22 +63,25 @@ async function discoverFromRoutersEtherscan(env, perRouter = 40) {
 }
 
 /**
- * $0 discovery stack:
- *   Phase 1 chains → Etherscan txlist on routers
- *   Phase 2 chains → Alchemy inbound router transfers (Base falls back to RPC crawl)
+ * Discovery stack:
+ *   Alchemy inbound router transfers on supported EVM chains
+ *   Etherscan txlist when Alchemy is unavailable
+ *   Public RPC crawl as the last fallback
  */
 export async function discoverFromRouters(env, perRouter = 50) {
-  const etherscan = await discoverFromRoutersEtherscan(env, perRouter);
-
   const alchemyLists = [];
+  const alchemyCovered = new Set();
   const rpcFallback = [];
   for (const chain of ALCHEMY_DISCOVERY_CHAINS) {
     if (await alchemyChainReady(env, chain)) {
+      alchemyCovered.add(chain);
       alchemyLists.push(await discoverFromRoutersAlchemy(env, chain, perRouter));
     } else if (RPC_PRIMARY_CHAINS.includes(chain)) {
       rpcFallback.push(chain);
     }
   }
+
+  const etherscan = await discoverFromRoutersEtherscan(env, perRouter, alchemyCovered);
   if (rpcFallback.length) {
     alchemyLists.push(await discoverFromRoutersRpc(env, perRouter, rpcFallback));
   }
@@ -88,8 +92,6 @@ export async function discoverFromRouters(env, perRouter = 50) {
 /** Expand via token transfer counterparties — chain-aware API selection. */
 export async function expandViaCounterparties(env, seeds, limit = 120) {
   const found = new Map();
-  const skipRpcChains = await alchemyReadyChains(env, ALCHEMY_PRIMARY_CHAINS);
-
   for (const seed of seeds.slice(0, 20)) {
     for (const chain of seed.chains ?? WATCH_CHAINS) {
       let txs = [];
@@ -99,7 +101,6 @@ export async function expandViaCounterparties(env, seeds, limit = 120) {
           maxTokenTxPages: 1,
           transferLimit: 80,
           etherscanPageDelayMs: 0,
-          skipRpcChains,
           rpcMaxChunks: { base: 80, ethereum: 12, arbitrum: 12 },
         });
         txs = result.rows;

@@ -6,18 +6,18 @@ import type { RpcEnv } from "./rpc-client";
 const RPC_TIMEOUT_MS = 4_000;
 const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
-/** Recent window sized for fast per-request public-RPC enrichment. */
+/** Recent window sized for PAYG Alchemy getLogs, with public-RPC fallback in fastGetLogs. */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(10),
-  base: BigInt(10),
-  arbitrum: BigInt(10),
-  polygon: BigInt(10),
-  unichain: BigInt(10),
-  linea: BigInt(10),
-  optimism: BigInt(10),
-  bsc: BigInt(10),
-  avalanche: BigInt(10),
-  scroll: BigInt(10),
+  ethereum: BigInt(200),
+  base: BigInt(200),
+  arbitrum: BigInt(200),
+  polygon: BigInt(200),
+  unichain: BigInt(200),
+  linea: BigInt(200),
+  optimism: BigInt(200),
+  bsc: BigInt(200),
+  avalanche: BigInt(200),
+  scroll: BigInt(200),
   xrpl: BigInt(0),
   solana: BigInt(0),
   tron: BigInt(0),

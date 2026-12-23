@@ -17,11 +17,16 @@ import {
   indexerDataStack,
 } from "./indexer/transfer-fetch.mjs";
 import {
-  alchemyChainReady,
   alchemyReadyChains,
   alchemyTransfersAvailable,
 } from "./indexer/alchemy-tokentx.mjs";
 import { ALCHEMY_PRIMARY_CHAINS, WATCH_CHAINS } from "./indexer/routers.mjs";
+import {
+  discoverSolanaWallets,
+  fetchSolanaWalletActivity,
+  heliusTxsToTransfers,
+  priceSolanaTransfers,
+} from "./indexer/solana-discover.mjs";
 import { isRetiredChain, stripRetiredCandidates } from "../lib/indexer/shared/retired-chains.mjs";
 import {
   BASE_RANK_BOOST,
@@ -150,8 +155,10 @@ async function indexerLimits(env) {
     if (!scoreOnly && !isSpendApproved("indexer-full", env)) scoreOnly = true;
   }
 
-  const skipRpcChains = await alchemyReadyChains(env, ALCHEMY_PRIMARY_CHAINS);
-  const hasAlchemy = skipRpcChains.length > 0;
+  const alchemyChains = await alchemyReadyChains(env, ALCHEMY_PRIMARY_CHAINS);
+  const hasAlchemy = alchemyChains.length > 0;
+  // Keep public-RPC fallback available when a Transfers API call fails.
+  const skipRpcChains = [];
 
   if (scoreOnly && !hunt) {
     return {
@@ -181,7 +188,7 @@ async function indexerLimits(env) {
     etherscanPageDelayMs: 0,
     skipRpcChains,
     rpcMaxChunks: {
-      base: (await alchemyChainReady(env, "base")) ? 0 : hunt ? 1000 : local ? 1000 : 450,
+      base: hunt ? 80 : local ? 80 : 24,
       ethereum: hunt ? 30 : 30,
       arbitrum: hunt ? 50 : 50,
     },
@@ -256,6 +263,41 @@ function buildEliteByWindow(scoredWallets) {
 }
 
 async function scoreCandidate(candidate, env, limits, budget) {
+  if (candidate.chains?.includes("solana") && !String(candidate.address).startsWith("0x")) {
+    try {
+      const txs = await fetchSolanaWalletActivity(env, candidate.address, 25);
+      const transfers = await priceSolanaTransfers(heliusTxsToTransfers(candidate.address, txs), env);
+      if (!transfers.length) return { status: "skipped", reason: "no-transfers" };
+      const { scores, equityCurve, chainsActive, closedTrades90d } = scoreWalletAllWindows(
+        candidate.address,
+        transfers,
+      );
+      const board90 = qualifiesLeaderboard(scores["90d"]);
+      const board30 = qualifiesLeaderboard(scores["30d"]);
+      const board180 = qualifiesLeaderboard(scores["180d"]);
+      if (!board90 && !board30 && !board180) {
+        return { status: "skipped", reason: "unqualified" };
+      }
+      return {
+        status: "scored",
+        wallet: {
+          address: candidate.address,
+          chainsActive: chainsActive.length ? chainsActive : ["solana"],
+          scores,
+          strategy: inferStrategy(candidate.address, ["solana"], transfers, closedTrades90d),
+          equityCurve,
+        },
+      };
+    } catch (err) {
+      if (isPaywallError(err)) {
+        budget?.noteError(err);
+        return { status: "paywall", reason: err.message };
+      }
+      console.warn(`solana-score ${candidate.address.slice(0, 8)}: ${err.message}`);
+      return { status: "skipped", reason: "fetch-error" };
+    }
+  }
+
   const allowed = watchChains(env);
   const chains = candidate.chains?.length
     ? candidate.chains.filter((c) => allowed.includes(c))
@@ -433,7 +475,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
   }
   if (!baseIndexingAvailable(env)) {
     console.warn(
-      "Base indexing unavailable — add ALCHEMY_API_KEY (free tier) for Base scoring/discovery",
+      "Base indexing unavailable — add ALCHEMY_API_KEY for Base scoring/discovery",
     );
   }
 
@@ -496,8 +538,9 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
       .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
       .slice(0, seedCap);
     const expanded = await expandViaCounterparties(env, topSeeds, expandCap);
+    const solanaDiscovered = await discoverSolanaWallets(env, limits.local ? 20 : 12);
     candidates = sampleDiverseCandidates(
-      mergeCandidates(merged, expanded),
+      mergeCandidates(merged, expanded, solanaDiscovered),
       limits.maxCandidates,
     );
   }

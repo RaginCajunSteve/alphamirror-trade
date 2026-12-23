@@ -3,22 +3,16 @@ import { alchemyGetTokenTransfers, alchemyTransfersAvailable } from "./alchemy-t
 import { rpcGetTokenTransfers } from "./rpc-tokentx.mjs";
 import {
   ALCHEMY_PRIMARY_CHAINS,
-  CHAIN_EXPANSION_TIER,
   ETHERSCAN_CHAINS,
 } from "./routers.mjs";
-
-/** Tier A chains without Etherscan free tier — Alchemy-only (no RPC fallback). */
-const ALCHEMY_ONLY_CHAINS = CHAIN_EXPANSION_TIER.tierA.filter(
-  (c) => !ETHERSCAN_CHAINS.includes(c),
-);
 
 const TOKEN_TX_PAGE_SIZE = 100;
 
 /**
- * $0 stack routing:
- *   Phase 1 (ETHERSCAN_CHAINS) → Etherscan tokentx
- *   Phase 2 (ALCHEMY_PRIMARY_CHAINS) → Alchemy getAssetTransfers
- *   Fallback → RPC eth_getLogs when allowed
+ * Transfer history routing:
+ *   Alchemy getAssetTransfers on supported EVM chains
+ *   Etherscan tokentx fallback
+ *   Public RPC eth_getLogs fallback when allowed
  */
 export async function getWalletTokenTransfers(env, chain, address, limits = {}) {
   if (ALCHEMY_PRIMARY_CHAINS.includes(chain) && alchemyTransfersAvailable(env, chain)) {
@@ -29,7 +23,7 @@ export async function getWalletTokenTransfers(env, chain, address, limits = {}) 
         limits.transferLimit ?? 200,
         env,
       );
-      if (rows.length) return { rows, source: "alchemy" };
+      return { rows, source: "alchemy" };
     } catch (err) {
       if (env.indexerBudget?.noteError(err)) throw err;
       console.warn(`alchemy ${chain} ${address.slice(0, 10)}: ${err.message}`);
@@ -60,7 +54,7 @@ export async function getWalletTokenTransfers(env, chain, address, limits = {}) 
     if (chainRows.length) return { rows: chainRows, source: "etherscan" };
   }
 
-  if (limits.skipRpcChains?.includes(chain) || ALCHEMY_ONLY_CHAINS.includes(chain)) {
+  if (limits.skipRpcChains?.includes(chain)) {
     return { rows: [], source: "skipped-no-index" };
   }
 
@@ -95,7 +89,7 @@ function stackLabel(env, chain) {
 
 export function indexerDataStack(env) {
   const stack = {};
-  for (const chain of [...ETHERSCAN_CHAINS, ...ALCHEMY_PRIMARY_CHAINS]) {
+  for (const chain of ALCHEMY_PRIMARY_CHAINS) {
     stack[chain] = stackLabel(env, chain);
   }
   stack.baseDiscovery = alchemyTransfersAvailable(env, "base")
