@@ -5,6 +5,7 @@ import artifact from "../lib/contracts/mirror-router-artifact.json" with { type:
 
 const TOKEN_HASH = "a3afb3d523caafcaf40b92b500d7815c4b233001d78133c35937f04a753180b4";
 const KEEPER = "0xa8312762ee1BAB6015560BE773b3FbB3Ed90a946";
+const RPC_URL = "https://base-rpc.publicnode.com";
 const KEY = "tmp:base-router-deploy:v1";
 let busy = false;
 
@@ -19,6 +20,27 @@ async function authorized(request) {
 }
 
 const conflict = () => new Response(null, { status: 409 });
+
+export async function handleRpcCheck(request) {
+  if (!await authorized(request)) return new Response(null, { status: 401 });
+  const check = { rpc: "publicnode", httpStatus: null, chainId: null };
+  try {
+    const response = await fetch(RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+      signal: AbortSignal.timeout(10000),
+    });
+    check.httpStatus = response.status;
+    if (response.ok) {
+      const { result } = await response.json();
+      if (typeof result === "string" && /^0x[0-9a-f]{1,16}$/i.test(result)) check.chainId = result;
+    }
+  } catch {
+    // Keep unavailable fields null and never echo upstream errors.
+  }
+  return Response.json(check);
+}
 
 export async function handleDeployHook(request, env) {
   if (!await authorized(request)) return new Response(null, { status: 401 });
@@ -83,7 +105,7 @@ async function deploy(env, progress) {
   progress.stage = "chain-id";
   const client = createPublicClient({
     chain: base,
-    transport: http(env.RPC_URL_BASE || "https://mainnet.base.org", { retryCount: 0 }),
+    transport: http(RPC_URL, { retryCount: 0 }),
   });
   if (await client.getChainId() !== base.id) return conflict();
   progress.stage = "encode";

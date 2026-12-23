@@ -41,8 +41,12 @@ function fixture(t, options = {}) {
     },
   };
   t.mock.method(globalThis, "fetch", async (request, init) => {
-    const { id, method, params } = await new Request(request, init).json();
+    const rpc = new Request(request, init);
+    assert.equal(rpc.url, "https://base-rpc.publicnode.com/");
+    assert.equal(rpc.method, "POST");
+    const { id, method, params } = await rpc.json();
     calls.push(method);
+    if (options.rateLimited) return new Response("Too many requests", { status: 429 });
     let result = {
       eth_chainId: options.chain ?? "0x2105", eth_getBalance: options.balance ?? "0xffffffffffffff",
       eth_estimateGas: "0x100000", eth_gasPrice: "0x64", eth_getTransactionCount: "0x2",
@@ -161,4 +165,33 @@ test("untrusted error names are replaced and numeric status survives", async t =
   assert.deepEqual(await (await call()).json(), {
     error: "failed", stage: "kv-read", name: "Error", short: "Error 503",
   });
+});
+
+const checkPath = "/__deploy-base-router-rpc-check";
+
+test("RPC check requires authenticated POST and only reads the chain ID", async t => {
+  const { env, call, calls, sends, writes } = fixture(t);
+  const reads = [];
+  for (const field of Object.keys(env)) {
+    Object.defineProperty(env, field, { get() { reads.push(field); } });
+  }
+  assert.equal((await call(null, checkPath)).status, 401);
+  assert.equal((await call("wrong", checkPath)).status, 401);
+  assert.equal((await call(token, checkPath, "GET")).status, 404);
+  assert.equal((await call(token, checkPath + "/")).status, 404);
+  assert.deepEqual(calls, []);
+  const response = await call(token, checkPath);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { rpc: "publicnode", httpStatus: 200, chainId: "0x2105" });
+  assert.deepEqual(calls, ["eth_chainId"]);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(sends, []);
+  assert.deepEqual(writes, []);
+});
+
+test("RPC check reports upstream rate limiting without returning the body", async t => {
+  const { call, calls } = fixture(t, { rateLimited: true });
+  const response = await call(token, checkPath);
+  assert.deepEqual(await response.json(), { rpc: "publicnode", httpStatus: 429, chainId: null });
+  assert.deepEqual(calls, ["eth_chainId"]);
 });
