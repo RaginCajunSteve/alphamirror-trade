@@ -128,6 +128,8 @@ export async function executeOptimismMirror({ entry, exec, routerAddress, public
   const quote = await quoteOptimismExactInput({
     publicClient, tokenIn: side.tokenIn, tokenOut: side.tokenOut, amountIn,
   });
+  // The router also enforces an on-chain reference-price floor. This quote minimum
+  // can only tighten that floor; a minAmountOut of 1 cannot bypass it.
   const deadline = BigInt(Math.floor(Date.now() / 1000) + DEADLINE_SECONDS);
   const dex = (await routerHasCode(publicClient, OP_SWAP_ROUTER_02)) ? OP_SWAP_ROUTER_02 : OP_SWAP_ROUTER;
 

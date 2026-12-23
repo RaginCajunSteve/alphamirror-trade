@@ -27,7 +27,9 @@ The owner fills nonce, gas, and fees, then signs and broadcasts from their own w
 
 1. Confirm the new address has code.
 2. Confirm `owner()`, `keeper()`, `USDC()` = `0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85`.
-3. Verify the source on Optimistic Etherscan.
+3. Confirm the reference pools respond to a 30-minute `observe` and that `setUserSlippageBps` is present.
+4. Verify the source on Optimistic Etherscan.
+5. If tokens other than USDC and WETH are allowlisted later, register a Chainlink USD feed with `setPriceFeed` before those tokens can be mirrored.
 
 Until that address exists, leave `NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2` empty. The site and keeper keep using the event-only router `0xefe995d1f4ff06dc0cf08d1bcbdae74e5f99deb4`.
 

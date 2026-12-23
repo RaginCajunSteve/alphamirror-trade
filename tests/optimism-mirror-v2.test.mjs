@@ -32,6 +32,9 @@ test("compiled V2 artifact exposes executeMirrorSwap and native USDC", () => {
   const names = artifact.abi.filter((x) => x.type === "function").map((x) => x.name);
   assert.ok(names.includes("executeMirrorSwap"));
   assert.ok(names.includes("setMirrorConfig"));
+  assert.ok(names.includes("setUserSlippageBps"));
+  assert.ok(names.includes("setMaxSlippageBps"));
+  assert.ok(names.includes("setPriceFeed"));
   assert.ok(!names.includes("executeMirror"));
   const data = encodeFunctionData({
     abi: parseAbi(["function executeMirrorSwap((address user, address alphaWallet, bytes32 alphaTxHash, address dex, address tokenIn, address tokenOut, uint24 fee, uint256 amountIn, uint256 minAmountOut, uint256 deadline) p) returns (uint256)"]),

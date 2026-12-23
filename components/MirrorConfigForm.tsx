@@ -23,13 +23,14 @@ import {
   liveExecutionChainsWithRouter,
   liveExecutionSummary,
   mirrorRouterAbi,
+  mirrorRouterV2Abi,
   getMirrorRouterCapability,
 } from "@/lib/contracts/mirror-router";
 
 function liveMirrorSetupCopy(): string {
   const op = getMirrorRouterCapability("optimism");
   if (op === "swap-v2") {
-    return "On Optimism, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. Per-trade caps, daily caps, minAmountOut, and deadline are enforced on-chain. Base uses its own swap-capable router. Arbitrum still records signals only. Network gas applies. No platform fee is charged.";
+    return "On Optimism, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. An on-chain price floor rejects fills more than 1% below the reference price, and the keeper minimum can only tighten that floor. Per-trade caps, daily caps, and deadline are also enforced. Base uses its own swap-capable router. Arbitrum still records signals only. Network gas applies. No platform fee is charged.";
   }
   return "On Optimism and Arbitrum, the current MirrorRouter only records signals and cannot spend USDC or execute swaps. Base can execute swaps when its swap-capable router is deployed. Setup may still request a USDC approval. Network gas applies. No platform fee is charged.";
 }
@@ -91,6 +92,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
   const [perTradeCap, setPerTradeCap] = useState(500);
   const [dailyCap, setDailyCap] = useState(2000);
   const [userRatio, setUserRatio] = useState(10);
+  const [slippageBps, setSlippageBps] = useState(100);
   const isXrplTarget = isXrplAddress(alphaWallet);
   const [chains, setChains] = useState<Chain[]>(isXrplTarget ? ["xrpl"] : defaultLiveMirrorChainKeys());
   const [status, setStatus] = useState<
@@ -172,6 +174,17 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
       });
       if (publicClient) {
         await publicClient.waitForTransactionReceipt({ hash: wethApprove });
+      }
+      setTxStep("Confirm slippage limit on Optimism...");
+      const slipHash = await writeContractAsync({
+        address: routerAddress,
+        abi: mirrorRouterV2Abi,
+        functionName: "setUserSlippageBps",
+        args: [BigInt(slippageBps)],
+        chainId: cfg.viemChain.id,
+      });
+      if (publicClient) {
+        await publicClient.waitForTransactionReceipt({ hash: slipHash });
       }
     }
   }
@@ -331,6 +344,20 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
             />
           </label>
         </div>
+
+        {getMirrorRouterCapability("optimism") === "swap-v2" && chains.includes("optimism") && (
+          <label className="block text-sm">
+            Optimism max slippage vs reference price (bps, 1–100)
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={slippageBps}
+              onChange={(e) => setSlippageBps(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+              className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2"
+            />
+          </label>
+        )}
 
         <div>
           <p className="text-sm font-medium">Allowed chains</p>

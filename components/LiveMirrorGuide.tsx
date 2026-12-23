@@ -48,7 +48,7 @@ export function LiveMirrorGuide() {
         <h2 className="text-xl font-semibold">How to enable live mirroring</h2>
         <p className="mt-2 text-sm text-muted">
           <strong>Pro EVM mirrors</strong> {opSwapReady
-            ? "on Optimism can execute Uniswap V3 swaps through MirrorRouterV2. Tokens stay in your wallet and are pulled only via allowance; swap output is sent to you. Caps, minAmountOut, and deadline are enforced on-chain."
+            ? "on Optimism can execute Uniswap V3 swaps through MirrorRouterV2. Tokens stay in your wallet and are pulled only via allowance; swap output is sent to you. Caps, deadline, and an on-chain price floor are enforced. The keeper minimum can only tighten that floor."
             : "on Optimism currently record signals on-chain. The configured MirrorRouter only emits events and cannot move USDC or execute swaps until MirrorRouterV2 is deployed and its address is configured."} Base uses a swap-capable router when that contract is live. For <strong>client-signed swaps</strong> on Solana, TRON, XRPL, Ethereum, Avalanche, BSC, or Optimism, you sign each transaction in your wallet.
         </p>
       </div>

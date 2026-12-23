@@ -22,6 +22,7 @@ export const mirrorRouterV2Abi = parseAbi([
   "function setMirrorConfig(address alphaWallet, uint256 maxPerTradeUsd, uint256 maxDailyUsd, uint256 userRatioBps)",
   "function pauseMirror(address alphaWallet)",
   "function unpauseMirror(address alphaWallet)",
+  "function setUserSlippageBps(uint256 bps)",
   "function USDC() view returns (address)",
   "function executeMirrorSwap((address user, address alphaWallet, bytes32 alphaTxHash, address dex, address tokenIn, address tokenOut, uint24 fee, uint256 amountIn, uint256 minAmountOut, uint256 deadline) p) returns (uint256 amountOut)",
   "event MirrorSwapExecuted(address indexed user, address indexed alpha, bytes32 indexed alphaTxHash, address dex, address tokenIn, address tokenOut, uint256 amountIn, uint256 amountOut, uint256 usdcNotional)",
