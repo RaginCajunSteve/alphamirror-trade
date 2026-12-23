@@ -125,9 +125,6 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
       const body = JSON.parse(options.body);
       if (body.method === "eth_getCode") return Response.json({ result: "0x" + "60".repeat(5000) });
       if (body.method === "eth_blockNumber") return Response.json({ result: "0x100000" });
-      if (body.method === "eth_getTransactionByHash") {
-        return Response.json({ result: { from: "0x3333333333333333333333333333333333333333" } });
-      }
       if (body.method === "eth_getLogs") return Response.json({ result: [] });
       const { params } = body;
       const wallet = address.toLowerCase();

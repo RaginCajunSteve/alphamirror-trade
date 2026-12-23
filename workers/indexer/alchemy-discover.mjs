@@ -57,22 +57,6 @@ async function recentFromBlock(baseUrl, env, chain) {
   }
 }
 
-async function transactionSender(baseUrl, hash, env, cache) {
-  if (!hash) return null;
-  if (cache.has(hash)) return cache.get(hash);
-  try {
-    env.indexerBudget?.noteCall();
-    const tx = await rpcCall(baseUrl, "eth_getTransactionByHash", [hash]);
-    const from = tx?.from?.toLowerCase() ?? null;
-    cache.set(hash, from);
-    return from;
-  } catch (err) {
-    if (env.indexerBudget?.noteError(err)) throw err;
-    cache.set(hash, null);
-    return null;
-  }
-}
-
 function rememberTrader(found, address, chain, ts) {
   if (!isValidWallet(address)) return;
   const key = address.toLowerCase();
@@ -99,7 +83,6 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
   const maxCount = `0x${Math.min(perRouter * 2, 1000).toString(16)}`;
   const fromBlock = await recentFromBlock(baseUrl, env, chain);
   const cutoff = Math.floor(Date.now() / 1000) - DISCOVERY_LOOKBACK_SEC;
-  const senderCache = new Map();
 
   console.log(
     `alchemy-discover ${chain}: ${routers.length} routers, fromBlock=${fromBlock}, target≤${target}`,
@@ -126,9 +109,7 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
         for (const row of rows) {
           const ts = transferTimestamp(row);
           if (ts && ts < cutoff) continue;
-          const counterparty = (filter.toAddress ? row.from : row.to)?.toLowerCase();
-          const sender = await transactionSender(baseUrl, row.hash, env, senderCache);
-          const trader = sender && sender !== routerLower ? sender : counterparty;
+          const trader = (filter.toAddress ? row.from : row.to)?.toLowerCase();
           if (!trader || trader === routerLower) continue;
           rememberTrader(found, trader, chain, ts);
           if (found.size >= target) break;

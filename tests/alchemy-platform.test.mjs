@@ -21,6 +21,8 @@ const { mapPortfolioTokens } = await import("../lib/indexer/alchemy-portfolio.ts
 const { verifyAlchemySignature, webhookEventIds, alchemyWebhookSigningKeys, alchemyWebhookChain } = await import("../lib/alchemy-webhook.ts");
 const { heliusTxsToTransfers, discoverSolanaWallets } = await import("../workers/indexer/solana-discover.mjs");
 const { transferUsdEstimate } = await import("../workers/indexer/score-wallet.mjs");
+const { discoverFromRoutersAlchemy } = await import("../workers/indexer/alchemy-discover.mjs");
+const { clearRouterCodeCache } = await import("../workers/indexer/router-code.mjs");
 const { routerBytecodeLooksReal } = await import("../workers/indexer/router-code.mjs");
 const { unscoredWallet } = await import("../lib/indexer/live-wallet-score.ts");
 
@@ -149,4 +151,58 @@ test("Solana discovery keeps Jupiter fee payers and drops program accounts", asy
   ]));
   const rows = await discoverSolanaWallets({ HELIUS_API_KEY: "test-helius" }, 10);
   assert.deepEqual(rows.map((row) => row.address), ["Trader111111111111111111111111111111111"]);
+});
+
+test("known token addresses used for USD estimates are 20-byte hex", () => {
+  const lineaUsdc = "0x176211869ca2b568f2a7d4ee941e073a821ee1ff";
+  const lineaWeth = "0xe5d7c2a44ffddf6b295a15c148167daaaf5cf34f";
+  const cbbtc = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+  for (const address of [lineaUsdc, lineaWeth, cbbtc]) {
+    assert.match(address, /^0x[0-9a-f]{40}$/);
+  }
+  assert.equal(transferUsdEstimate({
+    tokenSymbol: "",
+    contractAddress: lineaUsdc,
+    tokenDecimal: 6,
+    value: "2500000",
+  }), 2.5);
+  assert.equal(transferUsdEstimate({
+    tokenSymbol: "",
+    contractAddress: lineaWeth,
+    tokenDecimal: 18,
+    value: "1000000000000000000",
+  }), 3500);
+  assert.equal(transferUsdEstimate({
+    tokenSymbol: "",
+    contractAddress: cbbtc,
+    tokenDecimal: 8,
+    value: "100000000",
+  }), 100_000);
+});
+
+test("Alchemy router discovery uses transfer counterparties and skips per-transfer sender lookups", async (t) => {
+  clearRouterCodeCache();
+  const methods = [];
+  const trader = "0x3333333333333333333333333333333333333333";
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const body = JSON.parse(options.body);
+    methods.push(body.method);
+    if (body.method === "eth_getCode") return Response.json({ result: "0x" + "60".repeat(5000) });
+    if (body.method === "eth_blockNumber") return Response.json({ result: "0x100000" });
+    if (body.method === "eth_getTransactionByHash") {
+      throw new Error("per-transfer sender lookup should not run");
+    }
+    const params = body.params?.[0] ?? {};
+    const recent = {
+      hash: "0xabc",
+      from: trader,
+      to: params.toAddress ?? "0x4444444444444444444444444444444444444444",
+      metadata: { blockTimestamp: new Date().toISOString() },
+    };
+    return Response.json({ result: { transfers: [recent] } });
+  });
+
+  const rows = await discoverFromRoutersAlchemy({ ALCHEMY_API_KEY: "test-key" }, "ethereum", 2);
+  assert.equal(methods.includes("eth_getTransactionByHash"), false);
+  assert.ok(rows.some((row) => row.address === trader));
 });
