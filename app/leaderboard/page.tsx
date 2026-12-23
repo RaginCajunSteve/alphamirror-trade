@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { LeaderboardTable } from "@/components/LeaderboardTable";
 import { IndexerBadge } from "@/components/IndexerBadge";
 import { MIN_VOLUME_USD } from "@/lib/indexer/constants";
@@ -145,7 +146,7 @@ export default function LeaderboardPage() {
           trades, ≥${MIN_VOLUME_USD} volume, and positive ROI in the selected window.
         </p>
         <p className="mt-1 text-sm text-accent">
-          XRPL (live validator feed), Solana &amp; BSC elites can be mirrored non-custodially (paper or client-signed — never custodial).
+          Solana, TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman; live validator feed), Ethereum, Avalanche &amp; BSC wallets can be mirrored non-custodially with client-signed swaps — you sign every transaction in your own wallet.
           Connect wallet on the <Link href="/dashboard" className="underline">dashboard</Link> to see pending mirrors.
           Use support chat to request more Solana wallets be tracked.
         </p>
@@ -263,6 +264,7 @@ export default function LeaderboardPage() {
           />
         </div>
       )}
+      <DisclaimerBanner compact />
     </div>
   );
 }

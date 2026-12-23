@@ -38,7 +38,7 @@ export const supportFaq: FaqItem[] = [
   {
     question: "How much does Pro cost?",
     answer:
-      "Pro is $29/month via Stripe, plus a 0.5% platform fee on each mirrored live trade. Paper mirroring is free (up to 3 mirrors on Free, more on Pro).",
+      "Pro is $29/month via Stripe and renews automatically each month until you cancel. No per-trade platform fee is currently charged. Client-signed swaps pay only network costs (gas, priority fees, Sender tips, TRON Energy/Bandwidth) and third-party DEX fees. Paper mirroring is free (up to 3 mirrors on Free, more on Pro). See https://alphamirror.trade/refund for cancellation and refunds.",
   },
   {
     question: "How do I cancel Pro?",
@@ -63,7 +63,7 @@ export const supportFaq: FaqItem[] = [
   {
     question: "Which chains does mirroring use?",
     answer: isMainnet
-      ? `The leaderboard indexes elite traders on ${indexChains}. Paper mirrors can simulate activity on any indexed chain. Live on-chain execution runs on ${execNets} via MirrorRouter on each network. Your dashboard shows per-chain execution status.`
+      ? `The leaderboard indexes traders on ${indexChains}. Paper mirrors can simulate activity on any indexed chain. Pro automated live execution runs on ${execNets} via MirrorRouter, where you grant a USDC allowance and a keeper submits trades. Separately, client-signed swaps let you sign every transaction yourself on Solana, TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), Avalanche (Trader Joe), and BSC (PancakeSwap). Your dashboard shows per-chain execution status.`
       : `The leaderboard indexes traders across ${indexChains}. Paper mirrors simulate on those chains. Live on-chain execution currently runs on ${execNets}. Your dashboard shows per-chain execution status.`,
   },
   {
@@ -92,7 +92,8 @@ Key facts:
 - ${siteStatusSummary()}.
 - Leaderboard index chains: ${indexChains}. Live on-chain txs: ${execNets}.
 - Free plan: up to 3 paper mirrors, no live execution.
-- Pro plan: $29/month, live mirroring, 0.5% platform fee per mirrored trade, priority keeper queue.
+- Pro plan: $29/month, renews monthly until cancelled, live mirroring, priority keeper queue. No per-trade platform fee is currently charged.
+- Legal: Terms https://alphamirror.trade/terms · Privacy https://alphamirror.trade/privacy · Risk Disclosure https://alphamirror.trade/risk · Billing & Cancellation https://alphamirror.trade/refund
 - Billing & invoices: billing@alphamirror.trade
 - General questions: hello@alphamirror.trade or support@alphamirror.trade
 - Users keep custody; mirroring uses wallet allowances they approve per execution network.

@@ -424,7 +424,7 @@ function Dashboard({ address }: { address: string }) {
         </div>
         <div className="rounded-xl border border-border bg-surface p-4 text-center">
           <p className="text-2xl font-semibold">${totalFees.toFixed(2)}</p>
-          <p className="mt-1 text-sm text-muted">Platform fees (live)</p>
+          <p className="mt-1 text-sm text-muted">Platform fees (none currently charged)</p>
         </div>
       </div>
 
@@ -575,7 +575,7 @@ function Dashboard({ address }: { address: string }) {
       {/* Prominent section for the new free client-side Solana + BSC instant mirroring */}
       <div className="mt-8 border-t border-border pt-6">
         <h2 className="text-2xl font-semibold mb-1 flex items-center gap-2">
-          🚀 Instant Solana &amp; BSC Mirrors
+          🚀 Client-signed Solana &amp; BSC Mirrors
           <span className="text-xs font-normal px-2 py-0.5 rounded bg-accent/10 text-accent">Free • Client-side • No subscription</span>
         </h2>
         <p className="text-sm text-muted mb-4">Real-time pending signals from tracked alphas. <strong>You sign the Jupiter (Solana) or Pancake (BSC) tx yourself.</strong> Separate from Pro EVM mirrors.</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LegalNotice } from "@/components/LegalNotice";
+
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   solanaDeepLinks,
@@ -33,6 +35,8 @@ function WalletSession({ address, children }: Props) {
         className="rounded-lg bg-accent px-4 py-2 font-medium text-black disabled:opacity-60">
         {busy ? "Checking wallet…" : "Sign in with wallet"}
       </button>
+      <LegalNotice action="connecting your wallet or signing in" />
+      <LegalNotice action="connecting your wallet" />
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
     </div>
   );

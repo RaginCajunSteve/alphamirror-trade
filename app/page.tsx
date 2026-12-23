@@ -13,7 +13,7 @@ export default async function HomePage() {
     <div className="space-y-16">
       <section className="py-8 text-center">
         <p className="text-sm font-medium uppercase tracking-widest text-accent">
-          Top 0.5% on-chain performers
+          Historical on-chain wallet rankings
         </p>
         <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">
           Copy elite wallets.
@@ -21,7 +21,7 @@ export default async function HomePage() {
           <span className="text-muted">Keep your keys.</span>
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg text-muted">
-          We surface wallets with strong on-chain results across {indexChains}. Mirror via Pro (EVM) or instantly for free on Solana &amp; BSC — you always sign the tx yourself.
+          We surface wallets with strong historical on-chain results across {indexChains}. Copy them with free client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC — you sign every transaction in your own wallet — or with Pro automated EVM mirrors, where you grant a USDC allowance and a keeper submits trades.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-4">
           <Link
@@ -48,7 +48,7 @@ export default async function HomePage() {
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { label: "Wallets tracked", value: stats.walletsTracked.toLocaleString() },
-          { label: "Elite tier (0.5%)", value: stats.eliteCount.toLocaleString() },
+          { label: "Top-ranked wallets", value: stats.eliteCount.toLocaleString() },
           {
             label: "Avg risk-adj ROI",
             value: stats.avgRiskAdjRoi > 0 ? `${stats.avgRiskAdjRoi}x` : "—",
@@ -84,7 +84,7 @@ export default async function HomePage() {
           },
           {
             title: "Mirror",
-            body: `Pro: allowance-based bot on EVM. Free instant: client-side on Solana (Jupiter/Helius) + BSC (Pancake). You always sign and keep keys.`,
+            body: `Client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche & BSC: you sign every tx and keep your keys. Pro automated mirrors on EVM: you grant a USDC allowance to MirrorRouter and a keeper submits trades within your caps.`,
           },
         ].map((item) => (
           <div key={item.title} className="rounded-2xl border border-border bg-surface p-6">
@@ -95,7 +95,7 @@ export default async function HomePage() {
       </section>
 
       <section className="rounded-2xl border border-accent/40 bg-surface p-8">
-        <h2 className="text-2xl font-semibold mb-4">Free instant mirroring on Solana &amp; BSC</h2>
+        <h2 className="text-2xl font-semibold mb-4">Client-signed mirroring on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC</h2>
         <div className="grid md:grid-cols-2 gap-6 text-sm">
           <div>
             <p className="font-medium mb-2">Solana (Helius + Jupiter)</p>
@@ -114,6 +114,20 @@ export default async function HomePage() {
               <li>Sign the swap directly in your wallet (client-side via Pancake Router).</li>
             </ol>
             <p className="mt-3 text-xs text-muted">No subscription, no pre-approvals to us, full custody. Real-time low-cost path (separate D1 + worker).</p>
+          </div>
+        </div>
+        <div className="mt-6 grid md:grid-cols-3 gap-6 text-sm">
+          <div>
+            <p className="font-medium mb-2">TRON (TronLink + SunSwap V2)</p>
+            <p className="text-muted">Open a TRON wallet from the <Link href="/leaderboard?chain=tron" className="text-accent underline">leaderboard</Link>, choose “Copy this strategy”, and sign the unsigned SunSwap V2 swap in TronLink.</p>
+          </div>
+          <div>
+            <p className="font-medium mb-2">XRPL (Crossmark, GemWallet, Xaman)</p>
+            <p className="text-muted">Open an XRPL wallet from the <Link href="/leaderboard?chain=xrpl" className="text-accent underline">leaderboard</Link> and sign XRPL DEX OfferCreate mirrors natively in Crossmark, GemWallet, or Xaman.</p>
+          </div>
+          <div>
+            <p className="font-medium mb-2">Ethereum &amp; Avalanche (Uniswap V2, Trader Joe)</p>
+            <p className="text-muted">Open an Ethereum or Avalanche wallet and sign direct DEX swaps in your EVM wallet. You keep full custody on every client-signed path.</p>
           </div>
         </div>
         <p className="mt-4 text-xs text-muted">See full details on <Link href="/how-it-works" className="underline">How it works</Link> or the dashboard after connecting a wallet. Request additional Solana alphas via support chat.</p>

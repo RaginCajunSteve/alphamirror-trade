@@ -79,7 +79,7 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
             },
             pro: {
               price: "$29/month",
-              platformFee: "0.5% per mirrored live trade",
+              platformFee: "none currently charged per trade",
               liveMirrors: true,
               billingEmail: BILLING_EMAIL,
             },

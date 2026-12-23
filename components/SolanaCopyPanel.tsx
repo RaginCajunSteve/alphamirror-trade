@@ -293,7 +293,7 @@ export function SolanaCopyPanel({ alphaAddress }: { alphaAddress: string }) {
             onChange={(e) => setMevProtect(e.target.checked)}
             className="h-4 w-4 rounded border-border"
           />
-          <span>MEV Protect ON (sandwich protection via Helius Sender)</span>
+          <span>MEV Protect ON (best-effort via Helius Sender)</span>
         </label>
 
         <div className="flex flex-wrap gap-3 pt-1">

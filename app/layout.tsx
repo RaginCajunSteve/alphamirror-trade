@@ -7,6 +7,7 @@ import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { SupportChatWidget } from "@/components/SupportChatWidget";
 import { NavigationProgress } from "@/components/NavigationProgress";
+import { Footer } from "@/components/Footer";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -20,9 +21,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Alpha Mirror — Copy elite on-chain traders",
+  metadataBase: new URL("https://alphamirror.trade"),
+  title: {
+    default: "Alpha Mirror — Non-custodial on-chain wallet rankings",
+    template: "%s · Alpha Mirror",
+  },
   description:
-    "Identify top 0.5% crypto wallets by risk-adjusted ROI and mirror their strategies with your own wallet.",
+    "Explore historically top-ranked crypto wallets by risk-adjusted ROI and mirror their strategies from your own wallet. Not financial advice.",
 };
 
 export default function RootLayout({
@@ -42,6 +47,7 @@ export default function RootLayout({
           <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
           <SupportChatWidget />
           <FeedbackWidget />
+          <Footer />
         </Providers>
       </body>
     </html>

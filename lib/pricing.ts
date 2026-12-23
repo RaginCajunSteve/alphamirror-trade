@@ -10,7 +10,7 @@ export interface Plan {
   features: string[];
 }
 
-export const PLATFORM_FEE_BPS = 50; // 0.5% per mirrored trade (revenue)
+export const PLATFORM_FEE_BPS = 50; // 0.5% recorded as an internal estimate only; not currently collected on-chain
 
 export const plans: Record<PlanId, Plan> = {
   free: {
@@ -37,7 +37,7 @@ export const plans: Record<PlanId, Plan> = {
     features: [
       "Unlimited paper mirrors",
       "Live mirror execution on all deployed networks",
-      "0.5% platform fee per mirrored trade",
+      "No per-trade platform fee currently charged",
       "Priority keeper queue",
       "Billing support: billing@alphamirror.trade",
     ],

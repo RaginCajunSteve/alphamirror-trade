@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { LiveMirrorGuide } from "@/components/LiveMirrorGuide";
 import { SupportChatWidget } from "@/components/SupportChatWidget";
@@ -79,3 +80,7 @@ export default function SupportPage() {
     </div>
   );
 }
+export const metadata: Metadata = {
+  title: "Support",
+  description: "Get help with Alpha Mirror mirroring, billing, and your account via AI chat or email.",
+};

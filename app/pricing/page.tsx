@@ -9,6 +9,8 @@ import type { PlanId, Subscription } from "@/lib/types";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { liveExecutionNetworksLabel } from "@/lib/network-config";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { LegalNotice } from "@/components/LegalNotice";
+import Link from "next/link";
 
 const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
@@ -92,8 +94,9 @@ function PricingContent() {
         <h1 className="text-3xl font-bold">Pricing</h1>
         <p className="mt-3 text-muted max-w-xl mx-auto">
           Paper mirroring is free forever. Pro unlocks live execution on{" "}
-          {liveExecutionNetworksLabel()} — $29/mo via Stripe plus 0.5% platform fee per mirrored
-          trade.
+          {liveExecutionNetworksLabel()} — $29/mo via Stripe, renewing monthly until you cancel. No
+          per-trade platform fee is currently charged. Client-signed swaps pay only network costs and
+          third-party DEX fees.
         </p>
       </div>
 
@@ -144,6 +147,20 @@ function PricingContent() {
                 </button>
               ) : (
                 <p className="mt-6 text-center text-sm text-muted">Connect wallet to subscribe</p>
+              )}
+              {id === "pro" && (
+                <div className="mt-4 space-y-2 rounded-lg border border-border bg-surface-2 p-3">
+                  <p className="text-xs text-muted">
+                    <strong className="text-foreground">Auto-renewal:</strong> Pro is $29/month and
+                    renews automatically each month until you cancel. Cancel anytime in the Stripe
+                    Customer Portal (link in your receipt email) or by emailing{" "}
+                    <a href={`mailto:${BILLING_EMAIL}`} className="text-accent underline">{BILLING_EMAIL}</a>.
+                    Access continues to the end of the current billing period. No partial-month refunds
+                    except where required by law or for a verified billing error.{" "}
+                    <Link href="/refund" className="text-accent underline">Billing &amp; cancellation policy</Link>
+                  </p>
+                  <LegalNotice action="subscribing" />
+                </div>
               )}
             </div>
           );

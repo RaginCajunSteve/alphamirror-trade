@@ -143,7 +143,7 @@ function buildSolanaCandidateWallet(row: CandidateRow, idx: number): EliteWallet
       chainWeights: { ...ZERO_CHAIN_WEIGHTS, solana: 1 },
       entryPatterns: [
         "Jupiter / DFlow DEX swaps discovered via pi17 Helius feed",
-        "Non-custodial client-side signing via Helius Sender + MEV Protect",
+        "Non-custodial client-side signing via Helius Sender (best-effort MEV protection)",
       ],
       confidenceScore: 0.78,
       riskScore: 0.35,

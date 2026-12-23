@@ -44,20 +44,20 @@ export function LiveMirrorGuide() {
       <div>
         <h2 className="text-xl font-semibold">How to enable live mirroring</h2>
         <p className="mt-2 text-sm text-muted">
-          Two ways to mirror: <strong>Pro configured mirrors</strong> (paid, EVM chains with on-chain caps via MirrorRouter) or <strong>Free instant mirrors</strong> on Solana + BSC (client-side, zero ongoing cost).
+          Two ways to mirror: <strong>Pro automated mirrors</strong> (paid, EVM chains with on-chain caps via MirrorRouter; a keeper submits trades) or <strong>client-signed mirrors</strong> on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC (you sign every transaction in your own wallet).
         </p>
       </div>
 
       {/* New free instant path for Solana/BSC */}
       <div className="rounded-lg border border-accent/30 bg-surface-2 p-4">
-        <p className="font-medium text-sm">Free instant mirrors (Solana + BSC) — no subscription needed</p>
+        <p className="font-medium text-sm">Client-signed mirrors (Solana + BSC dashboard pendings) — you sign every transaction</p>
         <ul className="mt-2 text-sm text-muted space-y-1 list-disc list-inside">
           <li>Connect <strong>Phantom</strong> (Solana) or <strong>MetaMask</strong> (BSC).</li>
           <li>Tracked elite wallets trigger real detections (Helius webhooks for Solana, free RPC polling for BSC Pancake trades).</li>
           <li>A pending appears on your <Link href="/dashboard" className="text-accent hover:underline">dashboard</Link> when they trade.</li>
           <li>Hit <strong>Mirror Now (Sign)</strong> — Jupiter or Pancake tx is prepared client-side; you approve &amp; sign. You pay only network fees.</li>
         </ul>
-        <p className="mt-2 text-xs text-muted">Full custody. No pre-funding required beyond gas. Currently available for select tracked alphas — use support chat to request additional Solana/BSC wallets.</p>
+        <p className="mt-2 text-xs text-muted">Full custody. No pre-funding required beyond gas. Currently available for select tracked alphas — use support chat to request additional Solana/BSC wallets. TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), and Avalanche (Trader Joe) wallets can be copied with client-signed swaps from their copy pages.</p>
       </div>
 
       <p className="text-sm font-medium pt-2">Pro configured live mirrors (EVM chains) — follow the steps below</p>
@@ -69,7 +69,7 @@ export function LiveMirrorGuide() {
           <div>
             <p className="font-medium">Subscribe to Pro</p>
             <p className="mt-1 text-muted">
-              Live mirroring requires Pro ($29/mo + 0.5% platform fee per live trade).{" "}
+              Live mirroring requires Pro ($29/mo, renews monthly until cancelled; no per-trade platform fee is currently charged).{" "}
               <Link href="/pricing" className="text-accent hover:underline">
                 View pricing &amp; checkout
               </Link>

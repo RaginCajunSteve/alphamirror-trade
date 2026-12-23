@@ -8,7 +8,7 @@ export function UpgradeBanner({ plan }: { plan: PlanId }) {
     return (
       <div className="rounded-xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm">
         <span className="font-medium text-accent">Pro active</span>
-        <span className="text-muted"> — live mirrors enabled · 0.5% fee per trade</span>
+        <span className="text-muted"> — live mirrors enabled</span>
       </div>
     );
   }
@@ -17,7 +17,7 @@ export function UpgradeBanner({ plan }: { plan: PlanId }) {
     <div className="rounded-xl border border-border bg-surface p-4 flex flex-wrap items-center justify-between gap-3">
       <div>
         <p className="font-medium">Upgrade to Pro for live mirroring</p>
-        <p className="text-sm text-muted">$29/mo + 0.5% per mirrored trade · paper mode stays free</p>
+        <p className="text-sm text-muted">$29/mo, renews monthly until cancelled · paper mode stays free</p>
       </div>
       <Link
         href="/pricing"

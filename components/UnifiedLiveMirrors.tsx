@@ -297,7 +297,7 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
   return (
     <div className="rounded-xl border border-accent/40 bg-surface p-5 my-4 space-y-4">
       <div>
-        <h3 className="font-semibold text-lg">🚀 Instant Mirrors — Solana + BSC (Free, client-side)</h3>
+        <h3 className="font-semibold text-lg">🚀 Client-signed Mirrors — Solana + BSC (you sign every transaction)</h3>
         <p className="text-sm text-muted mt-1">
           Follow elite wallets on Solana (via Helius webhooks + Jupiter) or BSC (PancakeSwap).
           When they trade, a pending mirror appears here. <strong>You sign the transaction yourself</strong> — zero server gas cost, you keep full custody.

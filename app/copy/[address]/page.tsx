@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { DisclaimerBanner } from "@/components/DisclaimerBanner";
+import { LegalNotice } from "@/components/LegalNotice";
 import { notFound } from "next/navigation";
 import fs from "fs";
 import path from "path";
@@ -38,6 +40,7 @@ export default async function CopyWalletPage({
 
   if (isTronAddress(address)) {
     return (
+      <>
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -54,11 +57,15 @@ export default async function CopyWalletPage({
         </div>
         <TronDirectDexPanel alphaAddress={address} />
       </div>
-    );
+      <LegalNotice action="connecting your wallet or signing a transaction" />
+      <DisclaimerBanner compact />
+    </>
+  );
   }
 
   if (isSolanaAddress(address)) {
     return (
+      <>
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -75,12 +82,16 @@ export default async function CopyWalletPage({
         </div>
         <SolanaCopyPanel alphaAddress={address} />
       </div>
-    );
+      <LegalNotice action="connecting your wallet or signing a transaction" />
+      <DisclaimerBanner compact />
+    </>
+  );
   }
 
   if (isXrplAddress(address)) {
     const wallet = await getWalletBasicFromIndexer(address);
     return (
+      <>
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -99,7 +110,10 @@ export default async function CopyWalletPage({
         </div>
         <XrplCopyPanel alphaAddress={address} />
       </div>
-    );
+      <LegalNotice action="connecting your wallet or signing a transaction" />
+      <DisclaimerBanner compact />
+    </>
+  );
   }
 
   const wallet = await getWalletBasicFromIndexer(address);
@@ -108,7 +122,8 @@ export default async function CopyWalletPage({
   const directDexChain = wallet.chainsActive.find((c): c is DirectDexChain => isDirectDexChain(c));
 
   return (
-    <div className="space-y-8">
+    <>
+      <div className="space-y-8">
       <div>
         <p className="text-sm text-muted">Copy strategy</p>
         <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(wallet.address)}</h1>
@@ -120,5 +135,8 @@ export default async function CopyWalletPage({
       <MirrorConfigForm alphaWallet={wallet.address} />
       <LiveMirrorGuide />
     </div>
+    <LegalNotice action="connecting your wallet or signing a transaction" />
+    <DisclaimerBanner compact />
+    </>
   );
 }

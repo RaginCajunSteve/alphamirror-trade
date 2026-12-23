@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import fs from "fs";
 import path from "path";
 import { EquityCurveChart } from "@/components/EquityCurveChart";
@@ -7,7 +8,8 @@ import { IndexerBadge } from "@/components/IndexerBadge";
 import { StrategyPlaybook } from "@/components/StrategyPlaybook";
 import { SolanaWalletView } from "@/components/SolanaWalletView";
 import { TronWalletView } from "@/components/TronWalletView";
-import { isSolanaAddress, isTronAddress } from "@/lib/validation";
+import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { chainLabels } from "@/lib/seed-data";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { formatAddress, formatPct } from "@/lib/scoring";
 import type { Window } from "@/lib/types";
@@ -35,10 +37,20 @@ export default async function WalletPage({
 }) {
   const { address } = await params;
   if (isTronAddress(address)) {
-    return <TronWalletView address={address} />;
+    return (
+      <div className="space-y-8">
+        <TronWalletView address={address} />
+        <DisclaimerBanner compact />
+      </div>
+    );
   }
   if (isSolanaAddress(address)) {
-    return <SolanaWalletView address={address} />;
+    return (
+      <div className="space-y-8">
+        <SolanaWalletView address={address} />
+        <DisclaimerBanner compact />
+      </div>
+    );
   }
   const pageData = await getWalletPageData(address);
   if (!pageData) notFound();
@@ -46,6 +58,17 @@ export default async function WalletPage({
   const { wallet, source, enrichedAt, scoredAt } = pageData;
   const score = wallet.scores["90d"];
   const windows: Window[] = ["30d", "90d", "180d"];
+  const chains = wallet.chainsActive ?? [];
+  const isXrpl = chains.includes("xrpl") || isXrplAddress(wallet.address);
+  const isNonEvm = isXrpl || chains.some((c) => c === "tron" || c === "solana");
+  // Some sources (e.g. XRPL/TRON discovery) store one observed snapshot for every window.
+  const fingerprint = (w: Window) => {
+    const s = wallet.scores[w];
+    return [s.riskAdjRoi, s.roi, s.maxDrawdown, s.winRate, s.tradeCount, s.volumeUsd].join("|");
+  };
+  const sameAcrossWindows = new Set(windows.map(fingerprint)).size === 1;
+  const chainNames = chains.map((c) => chainLabels[c] ?? c).join(", ");
+  const observedTrades = wallet.scores["90d"].tradeCount;
 
   return (
     <div className="space-y-8">
@@ -73,7 +96,21 @@ export default async function WalletPage({
       <EquityCurveChart points={wallet.equityCurve["90d"]} window="90d" />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {windows.map((w) => {
+        {sameAcrossWindows ? (
+          <div className="rounded-xl border border-border bg-surface p-4 sm:col-span-2 lg:col-span-3">
+            <p className="text-xs text-muted">Observed history · risk-adj ROI</p>
+            <p className="mt-1 text-xl font-semibold text-accent">
+              {score.riskAdjRoi.toFixed(2)}x
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              ROI {formatPct(score.roi)} · DD {formatPct(score.maxDrawdown)}
+            </p>
+            <p className="mt-2 text-xs text-muted">
+              One observed snapshot is available for this wallet, so the 30d, 90d, and 180d windows
+              show the same figures. Separate per-window history is not available yet.
+            </p>
+          </div>
+        ) : windows.map((w) => {
           const s = wallet.scores[w];
           return (
             <div key={w} className="rounded-xl border border-border bg-surface p-4">
@@ -92,18 +129,30 @@ export default async function WalletPage({
           <p className="mt-1 text-xl font-semibold">{formatPct(score.winRate)}</p>
         </div>
         <div className="rounded-xl border border-border bg-surface p-4">
-          <p className="text-xs text-muted">Uniswap V3 swaps (RPC)</p>
+          <p className="text-xs text-muted">
+            {isXrpl
+              ? "XRPL DEX trades (observed)"
+              : isNonEvm
+                ? `${chainNames || "DEX"} swaps (observed)`
+                : "DEX swaps (recent RPC scan)"}
+          </p>
           <p className="mt-1 text-xl font-semibold">
-            {wallet.enrichment.live
-              ? wallet.enrichment.dexSwapCount.toLocaleString()
-              : "—"}
+            {isNonEvm
+              ? observedTrades > 0
+                ? observedTrades.toLocaleString()
+                : "—"
+              : wallet.enrichment.live
+                ? wallet.enrichment.dexSwapCount.toLocaleString()
+                : "—"}
           </p>
         </div>
       </div>
 
-      {wallet.enrichment.swapActivity.length > 0 && (
+      {!isNonEvm && wallet.enrichment.swapActivity.length > 0 && (
         <div className="rounded-xl border border-border bg-surface p-4">
-          <p className="text-sm font-medium">Live indexer scan (ERC20 outbound)</p>
+          <p className="text-sm font-medium">
+            {isNonEvm ? "Indexer activity" : "Live indexer scan (ERC20 outbound)"}
+          </p>
           <div className="mt-3 flex flex-wrap gap-3">
             {wallet.enrichment.swapActivity.map((s) => (
               <span key={s.chain} className="rounded-lg border border-border px-3 py-1.5 text-xs">
@@ -116,6 +165,8 @@ export default async function WalletPage({
       )}
 
       <StrategyPlaybook strategy={wallet.strategy} />
+
+      <DisclaimerBanner compact />
     </div>
   );
 }

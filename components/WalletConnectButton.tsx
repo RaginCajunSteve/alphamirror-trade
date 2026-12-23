@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useAccount, useConnect, useDisconnect, type Connector } from "wagmi";
 import { formatAddress } from "@/lib/scoring";
+import { LegalNotice } from "@/components/LegalNotice";
 
 const METAMASK_URL = "https://metamask.io/download/";
 
@@ -237,6 +238,7 @@ export function WalletConnectButton() {
             <p className="mt-4 text-xs text-muted">
               Using Solana? Connect Phantom, Solflare or Backpack from the Dashboard or a wallet&apos;s copy page.
             </p>
+            <LegalNotice action="connecting your wallet" className="mt-3 border-t border-border pt-3" />
           </div>
         </div>,
         document.body,

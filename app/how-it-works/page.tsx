@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import {
@@ -16,7 +17,7 @@ function buildSteps() {
     },
     {
       title: "We score risk-adjusted ROI",
-      body: "ROI divided by max drawdown. Rolling 30d, 90d, and 180d windows. A daily indexer rescans DEX activity; top 0.5% make the leaderboard.",
+      body: "ROI divided by max drawdown. Rolling 30d, 90d, and 180d windows. A daily indexer rescans DEX activity; the highest-ranked wallets by risk-adjusted ROI make the leaderboard.",
     },
     {
       title: "We decode the playbook",
@@ -31,8 +32,8 @@ function buildSteps() {
       body: `When the elite wallet moves on ${watch}, our Cloudflare keeper cron detects it, scales to your caps, and either simulates (paper) or submits on-chain txs (live on ${live}).`,
     },
     {
-      title: "Free instant mirrors (Solana + BSC)",
-      body: "Separate zero-cost path: tracked alphas trigger real-time pendings via Helius (Solana) or free RPCs (BSC). You sign the Jupiter or Pancake tx client-side directly from the dashboard. No server gas, no subscription required for this path.",
+      title: "Client-signed mirrors (Solana, TRON, XRPL, Ethereum, Avalanche, BSC)",
+      body: "Separate path where Alpha Mirror builds an unsigned swap and you sign it in your own wallet: Jupiter on Solana (Phantom, Solflare), SunSwap V2 on TRON (TronLink), the XRPL DEX (Crossmark, GemWallet, Xaman), Uniswap V2 on Ethereum, Trader Joe on Avalanche, and PancakeSwap on BSC. Solana and BSC pendings appear on the dashboard. You pay only network costs and third-party DEX fees.",
     },
     {
       title: "You stay in control",
@@ -50,7 +51,7 @@ export default function HowItWorksPage() {
         <h1 className="text-3xl font-bold">How it works</h1>
         <p className="mt-3 text-lg text-muted">
           Built for retail traders who want to follow proven on-chain performers without giving up
-          custody. We support <strong>Pro mirrors</strong> on EVM chains + <strong>free instant client-side mirrors</strong> on Solana and BSC.
+          custody. We support <strong>Pro automated mirrors</strong> on supported EVM chains (you grant a USDC allowance to MirrorRouter and a keeper submits trades) + <strong>client-signed mirrors</strong> on Solana, TRON, XRPL, Ethereum, Avalanche, and BSC, where you sign every transaction yourself.
         </p>
       </div>
 
@@ -71,9 +72,9 @@ export default function HowItWorksPage() {
       </ol>
 
       <div className="rounded-lg border border-border bg-surface p-4 text-sm">
-        <p className="font-medium">Bonus: Free instant mirrors (Solana + BSC)</p>
+        <p className="font-medium">Client-signed mirrors on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC</p>
         <p className="mt-1 text-muted">
-          In addition to configured Pro mirrors, we run a separate zero-cost tracker. When tracked Solana elites trade (Helius webhooks), or BSC elites trade on Pancake, pendings surface on your dashboard. You sign a direct Jupiter or Pancake swap in your wallet. No fees to us, no subscriptions required for this path. See the guide on the dashboard or live mirror setup for details.
+          In addition to configured Pro mirrors, you can copy wallets by signing swaps yourself. When tracked Solana wallets trade (Helius webhooks), or BSC wallets trade on Pancake, pendings surface on your dashboard, and you sign a direct Jupiter or Pancake swap in your wallet. TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), and Avalanche (Trader Joe) wallets can be copied from their copy pages. Alpha Mirror charges no per-trade platform fee on these swaps; you pay only network costs (gas, priority fees, Sender tips, TRON Energy/Bandwidth) and third-party DEX fees. See the guide on the dashboard or live mirror setup for details.
         </p>
       </div>
 
@@ -81,3 +82,7 @@ export default function HowItWorksPage() {
     </div>
   );
 }
+export const metadata: Metadata = {
+  title: "How it works",
+  description: "How Alpha Mirror ranks wallets and how client-signed and Pro automated mirroring work.",
+};

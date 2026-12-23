@@ -313,7 +313,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
             <Link href="/pricing" className="text-accent underline">
               Pro ($29/mo)
             </Link>
-            . 0.5% platform fee per mirrored trade.
+            . $29/mo, renews monthly until cancelled. No per-trade platform fee is currently charged.
           </p>
         </div>
       )}
@@ -326,7 +326,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
               ? `prompts setMirrorConfig + USDC on ${liveExecutionChainsWithRouter(chains).map((c) => c.label).join(", ")}`
               : "on-chain txs pending MirrorRouter deployment for selected chains"}
           </p>
-          <p>Platform fee: 0.5% per mirrored trade</p>
+          <p>Platform fee: none currently charged. You pay network gas and DEX fees.</p>
           {liveExecutionChainsWithRouter(chains).map((cfg) => (
             <p key={cfg.chainKey} className="font-mono text-xs">
               {cfg.label} router: {getMirrorRouterAddressForChain(cfg.chainKey)}

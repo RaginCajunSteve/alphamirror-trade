@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getMaintenanceWindows, getOpsState } from "@/lib/ops/storage";
 import { getPublicStatus } from "@/lib/ops/status";
@@ -111,3 +112,7 @@ export default async function StatusPage() {
     </div>
   );
 }
+export const metadata: Metadata = {
+  title: "Status",
+  description: "Alpha Mirror service status and scheduled maintenance.",
+};
