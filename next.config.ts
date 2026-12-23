@@ -1,9 +1,38 @@
+import { readFileSync } from "node:fs";
 import type { NextConfig } from "next";
+
+/**
+ * Wrangler `vars` are runtime bindings on the Cloudflare Worker. They are not
+ * present when `next build` runs in CI, and Next.js only inlines a
+ * NEXT_PUBLIC_* read into the browser bundle when that variable is defined at
+ * build time. Without this, client components read an empty browser
+ * `process.env` and every mirror router shows as "pending".
+ *
+ * Load the public (NEXT_PUBLIC_*) vars from wrangler.jsonc at build time so the
+ * client bundle gets the same values the Worker has at runtime. An explicitly
+ * set process.env value still wins.
+ */
+function publicVarsFromWrangler(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const parsed = JSON.parse(readFileSync("wrangler.jsonc", "utf8")) as {
+      vars?: Record<string, unknown>;
+    };
+    for (const [key, value] of Object.entries(parsed.vars ?? {})) {
+      if (!key.startsWith("NEXT_PUBLIC_") || typeof value !== "string") continue;
+      if (process.env[key] === undefined) out[key] = value;
+    }
+  } catch {
+    // wrangler.jsonc unreadable: fall back to process.env only.
+  }
+  return out;
+}
 
 const isStaticExport = process.env.BUILD_STATIC === "true" || process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  env: publicVarsFromWrangler(),
   ...(isStaticExport
     ? {
         // Static export mode for GitHub Pages

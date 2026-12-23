@@ -31,16 +31,29 @@ The owner fills nonce, gas, and fees, then signs and broadcasts from their own w
 4. Verify the source on Optimistic Etherscan.
 5. If tokens other than USDC and WETH are allowlisted later, register a Chainlink USD feed with `setPriceFeed` before those tokens can be mirrored.
 
-Until that address exists, leave `NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2` empty. The site and keeper keep using the event-only router `0xefe995d1f4ff06dc0cf08d1bcbdae74e5f99deb4`.
+### Deployed
+
+MirrorRouterV2 is deployed on OP Mainnet (chain ID 10).
+
+- Address: `0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851`
+- Deploy tx: `0x9eddb6b19a460b960a0becc8a04faf8e61adaabfcfe63ed1ed004570aea3b829` (success, block 161227768, 2026-12-23 2:31:53 PM ET)
+- Deployer and `owner()`: `0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C45c`
+- `keeper()`: `0xa8312762ee1BAB6015560BE773b3FbB3Ed90a946`
+- `paused()`: false
+- Explorer: https://optimistic.etherscan.io/address/0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851
+
+The deploy input matched `contracts/deploy/unsigned-deploy-tx.json`, and the runtime bytecode is contained in the audited creation bytecode.
 
 ## 2. Point production at the new router
 
-After the owner has the deployed V2 address, set it in:
+`NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2` is set to `0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851` in:
 
 - `wrangler.jsonc` → `NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2`
 - `wrangler.keeper.jsonc` → `NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2`
 
-Keep `NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM` as the current event-only address until V2 is confirmed. The app prefers V2 when that env var is a non-zero address.
+`NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM` stays the legacy event-only address `0xefe995d1f4ff06dc0cf08d1bcbdae74e5f99deb4`. The app prefers V2 when that env var is a non-zero address. Base and Arbitrum routers are unchanged.
+
+Wrangler `vars` are runtime bindings and are not visible to `next build` in CI. Next.js only inlines a `NEXT_PUBLIC_*` read into the browser bundle when the variable is defined at build time, so `next.config.ts` loads the `NEXT_PUBLIC_*` vars from `wrangler.jsonc` into the build. Without that, the browser bundle reads an empty `process.env` and the mirror form treats every router as pending.
 
 Users must call `setMirrorConfig` again on V2 and approve USDC/WETH to the new router. Allowances on the old router do not carry over.
 
