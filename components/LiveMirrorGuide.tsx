@@ -53,7 +53,7 @@ export function LiveMirrorGuide() {
             ? "on Optimism can execute Uniswap V3 swaps through MirrorRouterV2. Tokens stay in your wallet and are pulled only via allowance; swap output is sent to you. Caps, deadline, and an on-chain price floor are enforced. The keeper minimum can only tighten that floor."
             : "on Optimism currently record signals on-chain. The configured MirrorRouter only emits events and cannot move USDC or execute swaps while MirrorRouterV2 is not configured."}{" "}{baseSwapReady && arbSwapReady
             ? "Base and Arbitrum also have live swap-capable MirrorRouterV2 routers for automated USDC/WETH swaps through Uniswap V3 with TWAP slippage protection."
-            : "Any Base or Arbitrum router without a configured swap-capable MirrorRouterV2 records signals only."} For <strong></strong> on Solana, TRON, XRPL, Ethereum, Avalanche, BSC, or Optimism, you sign each transaction in your wallet.
+            : "Any Base or Arbitrum router without a configured swap-capable MirrorRouterV2 records signals only."} For <strong>client-signed swaps</strong> on Solana, TRON, XRPL, Ethereum, Avalanche, BSC, or Optimism, you sign each transaction in your wallet.
         </p>
       </div>
 
