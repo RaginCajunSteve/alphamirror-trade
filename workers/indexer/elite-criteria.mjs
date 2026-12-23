@@ -25,6 +25,14 @@ export const LEADERBOARD_CHAIN_QUOTAS = {
   min: {
     base: 4,
     polygon: 2,
+    ethereum: 1,
+    arbitrum: 1,
+    optimism: 1,
+    bsc: 1,
+    unichain: 1,
+    linea: 1,
+    avalanche: 1,
+    scroll: 1,
   },
   max: {
     base: 8,
