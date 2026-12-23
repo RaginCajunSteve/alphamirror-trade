@@ -117,6 +117,8 @@ test("site copy reflects live Optimism, Base, and Arbitrum MirrorRouterV2", () =
   const form = src("components/MirrorConfigForm.tsx");
   assert.match(form, /arbitrum: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"/);
   assert.match(form, /if \(v2SwapChain\) \{/);
+  assert.match(src("components/LiveMirrorGuide.tsx"), /For <strong>client-signed swaps<\/strong> on Solana/);
+  assert.doesNotMatch(src("components/LiveMirrorGuide.tsx"), /<strong><\/strong>/);
 });
 
 test("/status displays the same scoredAt as /api/leaderboard", () => {
