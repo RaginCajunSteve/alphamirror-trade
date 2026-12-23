@@ -24,19 +24,37 @@ export function WalletGate({ address, children }: Props) {
 }
 
 function WalletSession({ address, children }: Props) {
-  const { authenticated, busy, error, signIn } = useWalletAuth(address);
+  const { authenticated, busy, phase, error, signIn, cancel } = useWalletAuth(address);
   if (authenticated) {
     return <AuthenticatedWallet.Provider value={address}>{children}</AuthenticatedWallet.Provider>;
   }
+  const label = phase === "checking"
+    ? "Checking session…"
+    : phase === "signing"
+      ? "Waiting for signature…"
+      : phase === "verifying"
+        ? "Verifying…"
+        : "Sign in with wallet";
+  const hint = phase === "signing"
+    ? "Approve the signature request in your wallet. It only proves you own this wallet and does not move funds."
+    : null;
   return (
-    <div className="rounded-xl border border-border bg-surface p-6 text-center space-y-3">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-surface p-6 text-center space-y-3">
       <p className="break-all font-mono text-sm text-muted">{address}</p>
-      <button type="button" disabled={busy} onClick={signIn}
-        className="rounded-lg bg-accent px-4 py-2 font-medium text-black disabled:opacity-60">
-        {busy ? "Checking wallet…" : "Sign in with wallet"}
-      </button>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <button type="button" disabled={busy} onClick={signIn} aria-busy={busy}
+          className="max-w-full rounded-lg bg-accent px-4 py-2 font-medium text-black disabled:opacity-60">
+          {busy ? label : "Sign in with wallet"}
+        </button>
+        {busy && phase !== "checking" && (
+          <button type="button" onClick={cancel}
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:border-accent/50">
+            Cancel
+          </button>
+        )}
+      </div>
+      {hint && <p className="text-xs text-muted" role="status">{hint}</p>}
       <LegalNotice action="connecting your wallet or signing in" />
-      <LegalNotice action="connecting your wallet" />
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
     </div>
   );

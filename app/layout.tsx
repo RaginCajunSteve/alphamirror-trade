@@ -39,14 +39,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${geistSans.variable} ${geistMono.variable} min-w-0 antialiased`}>
         <Suspense fallback={null}>
           <NavigationProgress />
         </Suspense>
         <Providers>
           <MaintenanceBanner />
           <Header />
-          <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+          <main className="mx-auto w-full min-w-0 max-w-6xl px-4 py-8">{children}</main>
           <SupportChatWidget />
           <FeedbackWidget />
           <Footer />

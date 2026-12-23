@@ -60,6 +60,7 @@ jobs:
       - run: node --experimental-strip-types --test tests/base-arbitrum-v2-keeper.test.mjs
       - run: node --experimental-strip-types --test tests/e2e-audit-fixes-pipeline.test.mjs
       - run: node --experimental-strip-types --test tests/xrpl-paper-trading.test.mjs
+      - run: node --experimental-strip-types --test tests/wallet-signin-mobile.test.mjs
 
   deploy-main-app:
     needs: checks

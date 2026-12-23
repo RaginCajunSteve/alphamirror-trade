@@ -13,7 +13,17 @@
   --accent-foreground: #042f1a;
 }
 
+html {
+  /* Keep iOS/MetaMask in-app browsers from inflating text and pushing layout past the viewport. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
+  overflow-x: clip;
+  max-width: 100%;
   color: var(--foreground);
   background: var(--background);
   font-family: var(--font-geist-sans), system-ui, sans-serif;

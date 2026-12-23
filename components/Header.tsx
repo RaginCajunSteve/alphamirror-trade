@@ -86,7 +86,7 @@ export function Header() {
           ))}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 shrink items-center gap-2">
           <WalletConnectButton />
           <button
             ref={buttonRef}
@@ -95,7 +95,7 @@ export function Header() {
             aria-label={menuOpen ? "Close menu" : "Open menu"}
             aria-expanded={menuOpen}
             aria-controls={menuId}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border text-foreground hover:border-accent/50 transition-colors md:hidden"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-foreground hover:border-accent/50 transition-colors md:hidden"
           >
             {menuOpen ? (
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
