@@ -94,6 +94,7 @@ test("full discovery stops on HTTP 402, quota response or per-run cap", async t 
   for (const reason of ["payment-required-402", "quota", "subrequest-limit"]) {
     const f = fixture();
     f.env.INDEXER_SCORE_ONLY = "0";
+    f.rows.set(meta, { scoredAt: now.toISOString() });
     if (reason === "quota") fetch.mock.mockImplementation(() =>
       Response.json({ status: "0", message: "NOTOK", result: "monthly quota exceeded" }));
     if (reason === "subrequest-limit") {
@@ -111,6 +112,7 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
   const f = fixture();
   f.env.INDEXER_SCORE_ONLY = "0";
   f.env.ALCHEMY_API_KEY = crypto.randomUUID();
+  f.rows.set(meta, { scoredAt: new Date().toISOString() });
   let overQuota = false;
   let routers = 0;
   let transfers = 0;
@@ -140,6 +142,33 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
   assert.equal(result.activeRunner, "pi17");
   assert.equal(transfers, 3);
   assert.deepEqual(f.rows.get(meta), before);
+});
+
+test("stale scores are rescored even when discovery would otherwise run", async t => {
+  const f = fixture();
+  f.env.INDEXER_SCORE_ONLY = "0";
+  f.rows.set(meta, {
+    scoredAt: "2026-12-23T15:45:20.924Z",
+    startedAt: "2026-12-22T12:00:56.801Z",
+  });
+  let routers = 0;
+  t.mock.method(globalThis, "fetch", (url) => {
+    if (new URL(url).searchParams.get("action") === "txlist") routers++;
+    return success();
+  });
+  const result = await f.run(new Date("2026-12-23T15:40:00Z"));
+  assert.equal(routers, 0);
+  assert.equal(result.indexerMode, "worker-score-only");
+  assert.ok(Date.parse(f.rows.get(meta).scoredAt) > Date.parse("2026-12-22T20:44:00.000Z"));
+});
+
+test("scheduled handler waits for the score run", async t => {
+  const f = fixture();
+  t.mock.method(globalThis, "fetch", success);
+  let settled = false;
+  await worker.scheduled({}, f.env, { waitUntil(promise) { promise.then(() => { settled = true; }); } });
+  assert.equal(settled, true);
+  assert.ok(f.rows.get(meta)?.scoredAt);
 });
 
 test("daily cap blocks readiness checks and Worker routes authenticate", async t => {
@@ -225,5 +254,15 @@ test("ops validates before writing, merges addresses, invalidates caches and pre
   assert.equal(full.state.activeRunner, "pi17");
   assert.equal(full.state.switchBackAt, trip.switchBackAt);
   assert.equal(f.rows.get(meta).scoredAt, f.rows.get(elite).scoredAt);
+  assert.equal(f.rows.get(meta).evmScoredAt, f.rows.get(meta).scoredAt);
   assert.deepEqual(f.rows.get(meta).eliteByWindow, { "30d": 1, "90d": 0, "180d": 0 });
+  const evmBefore = f.rows.get(meta).evmScoredAt;
+  const xrpl = await (await call("POST", { mode: "xrpl", mergeElite: true, elite: {
+    scoredAt: "2026-12-23T15:45:20.924Z",
+    byWindow: { "30d": [], "90d": [], "180d": [] },
+    wallets: [],
+  } })).json();
+  assert.equal(xrpl.eliteUpdated, true);
+  assert.equal(f.rows.get(meta).scoredAt, "2026-12-23T15:45:20.924Z");
+  assert.equal(f.rows.get(meta).evmScoredAt, evmBefore);
 });

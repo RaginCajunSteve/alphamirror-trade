@@ -7,6 +7,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INDEXER_CONFIG = "wrangler.indexer.jsonc";
 
 function readEnv(key) {
+  const fromProcess = process.env[key]?.trim();
+  if (fromProcess) return fromProcess;
   const envPath = path.join(ROOT, ".env.local");
   if (!existsSync(envPath)) return null;
   const match = readFileSync(envPath, "utf-8").match(new RegExp(`^${key}=(.+)$`, "m"));
@@ -30,12 +32,12 @@ function putSecret(name, value) {
 }
 
 const etherscanKey = readEnv("ETHERSCAN_API_KEY");
-if (!etherscanKey) {
-  console.error("ETHERSCAN_API_KEY missing from .env.local");
-  process.exit(1);
+if (etherscanKey) {
+  putSecret("ETHERSCAN_API_KEY", etherscanKey);
+} else {
+  // GitHub Actions has no .env.local. The Worker already stores this secret.
+  console.warn("ETHERSCAN_API_KEY not in the environment or .env.local — keeping the existing Worker secret");
 }
-
-putSecret("ETHERSCAN_API_KEY", etherscanKey);
 
 const alchemyKey = readEnv("ALCHEMY_API_KEY");
 if (alchemyKey) {
@@ -51,4 +53,4 @@ if (runToken) {
   putSecret("INDEXER_RUN_TOKEN", runToken);
 }
 
-console.log("Indexer secrets uploaded.");
+console.log("Indexer secret upload step finished.");
