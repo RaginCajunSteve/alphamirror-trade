@@ -127,7 +127,17 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
     });
 
     this.queueChatCase();
-    return result.toUIMessageStreamResponse();
+    return result.toUIMessageStreamResponse({
+      onError: (err) => {
+        const e = err as { name?: string; message?: string; cause?: unknown; statusCode?: number };
+        const detail = `${e?.name ?? "Error"}: ${e?.message ?? String(err)}${e?.statusCode ? ` (status ${e.statusCode})` : ""}${e?.cause ? ` cause=${String((e.cause as Error)?.message ?? e.cause)}` : ""}`;
+        console.error("support chat stream error", detail);
+        this.ctx.waitUntil(
+          this.env.DATA_KV.put("support-chat:last-error", JSON.stringify({ at: new Date().toISOString(), detail: detail.slice(0, 800) })).catch(() => {}),
+        );
+        return "An error occurred.";
+      },
+    });
   }
 }
 
