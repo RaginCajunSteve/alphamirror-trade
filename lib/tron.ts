@@ -189,6 +189,70 @@ export async function getTronGridApiKey(): Promise<string | null> {
   }
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * TronGrid meters keyed traffic in Credits with a per-second account limit (500 credits/s on this plan).
+ * A 429 ("frequency limit(500) ... suspended for 30 s") suspends the whole account for ~30 s, so the goal is
+ * to never trip it: send keyed calls one at a time, spaced out, and never retry into an active suspension.
+ */
+export const TRONGRID_MIN_SPACING_MS = 300;
+const TRONGRID_MAX_QUEUE_WAIT_MS = 5000;
+const TRONGRID_429_MAX_WAIT_MS = 1500;
+
+let tronGridChain: Promise<void> = Promise.resolve();
+let tronGridLastStart = 0;
+let tronGridSuspendedUntil = 0;
+
+/** Test helper: clears pacing/suspension state. */
+export function resetTronGridPacingForTests(): void {
+  tronGridChain = Promise.resolve();
+  tronGridLastStart = 0;
+  tronGridSuspendedUntil = 0;
+}
+
+export function tronGridSuspendedForMs(): number {
+  return Math.max(0, tronGridSuspendedUntil - Date.now());
+}
+
+/** Extracts the suspension length from a TronGrid 429 (Retry-After header or "suspended for N s" body). */
+export function parseTronGridSuspendMs(retryAfter: string | null, body: string): number | null {
+  const header = Number(retryAfter ?? "");
+  if (retryAfter && Number.isFinite(header) && header > 0) return header * 1000;
+  const m = /suspended for\s+(\d+)\s*s/i.exec(body);
+  return m ? Number(m[1]) * 1000 : null;
+}
+
+/**
+ * Runs a keyed TronGrid call through a per-isolate queue: at most one in flight, starts >= TRONGRID_MIN_SPACING_MS apart.
+ * If the queue would delay the call too long, or TronGrid is in a known suspension window, returns null so the
+ * caller can use PublicNode instead of piling more requests onto a limited/suspended account.
+ */
+async function runPacedTronGrid<T>(fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (tronGridSuspendedForMs() > 0) return { ok: false };
+  const enqueuedAt = Date.now();
+  let release!: () => void;
+  const prev = tronGridChain;
+  tronGridChain = new Promise<void>((r) => {
+    release = r;
+  });
+  await prev.catch(() => {});
+  try {
+    if (tronGridSuspendedForMs() > 0) return { ok: false };
+    const wait = tronGridLastStart + TRONGRID_MIN_SPACING_MS - Date.now();
+    if (wait > 0) {
+      if (Date.now() - enqueuedAt + wait > TRONGRID_MAX_QUEUE_WAIT_MS) return { ok: false };
+      await sleep(wait);
+    }
+    tronGridLastStart = Date.now();
+    return { ok: true, value: await fn() };
+  } finally {
+    release();
+  }
+}
+
+class TronGridRateLimited extends Error {}
+
 export async function tronApiFetch<T = unknown>(
   path: string,
   init: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number; allowPublicNodeFallback?: boolean } = {},
@@ -197,53 +261,84 @@ export async function tronApiFetch<T = unknown>(
   const method = init.method ?? "GET";
   const timeoutMs = init.timeoutMs ?? 8000;
 
-  const tryBase = async (base: string, useKey: boolean): Promise<T> => {
-    const maxAttempts = 2;
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const headers: Record<string, string> = {
-        Accept: "application/json",
-      };
-      if (method === "POST") headers["Content-Type"] = "application/json";
-      if (useKey && apiKey) headers["TRON-PRO-API-KEY"] = apiKey;
+  const request = async (base: string, useKey: boolean): Promise<Response> => {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+    if (method === "POST") headers["Content-Type"] = "application/json";
+    if (useKey && apiKey) headers["TRON-PRO-API-KEY"] = apiKey;
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const res = await fetch(`${base}${path}`, {
-          method,
-          headers,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-          signal: controller.signal,
-        });
-        if ((res.status === 429 || res.status >= 500) && attempt + 1 < maxAttempts) {
-          const retryAfter = Number(res.headers.get("retry-after") ?? "0");
-          const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
-            ? Math.min(2000, retryAfter * 1000)
-            : 350 * (attempt + 1);
-          await new Promise((r) => setTimeout(r, delayMs));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(`${base}${path}`, {
+        method,
+        headers,
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const tronGridCall = async (): Promise<T> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await request(TRONGRID_BASE, true);
+      if (res.status === 429) {
+        const body = await res.text().catch(() => "");
+        const suspendMs = parseTronGridSuspendMs(res.headers.get("retry-after"), body) ?? 30_000;
+        tronGridSuspendedUntil = Math.max(tronGridSuspendedUntil, Date.now() + suspendMs);
+        // Only retry a short throttle; a multi-second account suspension is served from PublicNode instead.
+        if (attempt === 0 && suspendMs <= TRONGRID_429_MAX_WAIT_MS) {
+          await sleep(suspendMs);
+          tronGridSuspendedUntil = 0;
           continue;
         }
-        if (!res.ok) {
-          throw new Error(`TRON API ${path} HTTP ${res.status}`);
-        }
-        return (await res.json()) as T;
-      } finally {
-        clearTimeout(timer);
+        throw new TronGridRateLimited(`TRON API ${path} HTTP 429`);
       }
+      if (res.status >= 500 && attempt === 0) {
+        await sleep(350);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`TRON API ${path} HTTP ${res.status}`);
+      }
+      return (await res.json()) as T;
     }
     throw new Error(`TRON API ${path} exhausted retries`);
   };
 
-  try {
-    const data = await tryBase(TRONGRID_BASE, true);
-    return { data, provider: "trongrid", highThroughput: Boolean(apiKey) };
-  } catch (err) {
-    if (init.allowPublicNodeFallback) {
-      const data = await tryBase(TRON_PUBLICNODE_BASE, false);
-      return { data, provider: "publicnode", highThroughput: Boolean(apiKey) };
+  const publicNodeCall = async (): Promise<T> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await request(TRON_PUBLICNODE_BASE, false);
+      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+        await sleep(350);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`TRON API ${path} HTTP ${res.status}`);
+      }
+      return (await res.json()) as T;
     }
-    throw err;
+    throw new Error(`TRON API ${path} exhausted retries`);
+  };
+
+  let tronGridError: unknown;
+  try {
+    const paced = await runPacedTronGrid(tronGridCall);
+    if (paced.ok) {
+      return { data: paced.value, provider: "trongrid", highThroughput: Boolean(apiKey) };
+    }
+    tronGridError = new TronGridRateLimited(`TRON API ${path} skipped (TronGrid busy or suspended)`);
+  } catch (err) {
+    tronGridError = err;
   }
+  if (init.allowPublicNodeFallback) {
+    const data = await publicNodeCall();
+    return { data, provider: "publicnode", highThroughput: Boolean(apiKey) };
+  }
+  throw tronGridError;
 }
 
 export function resolveTronToken(input: string): TronTokenInfo | null {
