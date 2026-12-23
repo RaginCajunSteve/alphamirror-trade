@@ -101,7 +101,7 @@ test("full discovery stops on HTTP 402, quota response or per-run cap", async t 
       f.env.FREE_TIER_SUBREQUEST_LIMIT = "1";
       fetch.mock.mockImplementation((_url, options) => {
         const body = options?.body ? JSON.parse(options.body) : {};
-        if (body.method === "eth_getCode") return Response.json({ result: "0x60016000" });
+        if (body.method === "eth_getCode") return Response.json({ result: "0x" + "60".repeat(5000) });
         return Response.json({ result: [] });
       });
     }
@@ -123,7 +123,12 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
   t.mock.method(globalThis, "fetch", (url, options) => {
     if (options?.method === "POST") {
       const body = JSON.parse(options.body);
-      if (body.method === "eth_getCode") return Response.json({ result: "0x60016000" });
+      if (body.method === "eth_getCode") return Response.json({ result: "0x" + "60".repeat(5000) });
+      if (body.method === "eth_blockNumber") return Response.json({ result: "0x100000" });
+      if (body.method === "eth_getTransactionByHash") {
+        return Response.json({ result: { from: "0x3333333333333333333333333333333333333333" } });
+      }
+      if (body.method === "eth_getLogs") return Response.json({ result: [] });
       const { params } = body;
       const wallet = address.toLowerCase();
       const walletQuery = params[0].fromAddress?.toLowerCase() === wallet
@@ -131,6 +136,18 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
       if (walletQuery) {
         transfers++;
         return overQuota ? new Response(null, { status: 402 }) : Response.json({ result: { transfers: [] } });
+      }
+      if (params[0].maxCount === "0x1") {
+        return Response.json({
+          result: {
+            transfers: [{
+              hash: "0xabc",
+              from: "0x3333333333333333333333333333333333333333",
+              to: params[0].toAddress ?? params[0].fromAddress,
+              metadata: { blockTimestamp: new Date().toISOString() },
+            }],
+          },
+        });
       }
       if (params[0].maxCount !== "0x1") routers++;
       return Response.json({ result: { transfers: [] } });

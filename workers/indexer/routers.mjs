@@ -22,14 +22,13 @@ export const DISCOVERY_ROUTERS = {
     "0xa5E0829CaCEd8fFDD4De3c43696c57F7D7A678ff",
   ],
   unichain: [
-    "0x66a9893cc07d91d95644aedd05d03f95e1dba8af",
-    "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-    "0xE592427A0AEce92De3Edee1F18E0157C05861564",
+    "0xD1b797D92d87B688193A2B976eFc8D577D204343",
+    "0x73855d06DE49d0fe4A9c42636Ba96c62da12FF9C",
   ],
   linea: [
-    "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-    "0xE592427A0AEce92De3Edee1F18E0157C05861564",
-    "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af",
+    "0xDc264714F68d84CF29BC605589405E78bDBE7C9f",
+    "0x3921e8cb45B17fC029A0a6dE958330ca4e583390",
+    "0xc2a1947d2336b2af74d5813dc9ca6e0c3b3e8a1e",
   ],
   optimism: [
     "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -46,10 +45,20 @@ export const DISCOVERY_ROUTERS = {
     "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
   ],
   scroll: [
-    "0xFD541D0e2773a189450A70F06bC7eDd3C1DC9115",
-    "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-    "0xE592427A0AEce92De3Edee1F18E0157C05861564",
+    "0x88A0E09D40b021c0590cf106b7F87A909B9C508C",
+    "0x18b71386418A9FCa5Ae7165E31c385a5130011b6",
   ],
+};
+
+/** Discovery looks back this far so wallets come from recent swaps, not ancient router traffic. */
+export const DISCOVERY_LOOKBACK_SEC = 7 * 24 * 3600;
+
+/** Dummy contracts that reused canonical Uniswap addresses on Unichain, Linea, and Scroll. */
+export const RETIRED_DUMMY_ROUTERS = {
+  uniswapV3SwapRouter: "0xE592427A0AEce92De3Edee1F18E0157C05861564",
+  swapRouter02: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+  staleUnichainLineaUniversalRouter: "0x66a9893cc07d91d95644aedd05d03f95e1dba8af",
+  staleScrollSyncSwapV2: "0xFD541D0e2773a189450A70F06bC7eDd3C1DC9115",
 };
 
 /** Previously configured discovery routers that have no contract code. */

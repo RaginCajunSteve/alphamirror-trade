@@ -25,6 +25,7 @@ import {
   discoverSolanaWallets,
   fetchSolanaWalletActivity,
   heliusTxsToTransfers,
+  priceSolanaTransfers,
 } from "./indexer/solana-discover.mjs";
 import { isRetiredChain, stripRetiredCandidates } from "../lib/indexer/shared/retired-chains.mjs";
 import {
@@ -265,7 +266,7 @@ async function scoreCandidate(candidate, env, limits, budget) {
   if (candidate.chains?.includes("solana") && !String(candidate.address).startsWith("0x")) {
     try {
       const txs = await fetchSolanaWalletActivity(env, candidate.address, 25);
-      const transfers = heliusTxsToTransfers(candidate.address, txs);
+      const transfers = await priceSolanaTransfers(heliusTxsToTransfers(candidate.address, txs), env);
       if (!transfers.length) return { status: "skipped", reason: "no-transfers" };
       const { scores, equityCurve, chainsActive, closedTrades90d } = scoreWalletAllWindows(
         candidate.address,

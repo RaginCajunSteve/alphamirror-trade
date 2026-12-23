@@ -14,7 +14,8 @@ test("Optimism USDC config is native 20-byte USDC", () => {
 
 test("Optimism discovery uses OP SwapRouter02, Ethereum address stays on Ethereum", () => {
   assert.equal(DISCOVERY_ROUTERS.optimism[0].toLowerCase(), OP_SWAP_ROUTER_02.toLowerCase());
-  assert.ok(DISCOVERY_ROUTERS.ethereum.includes("0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24"));
+  assert.ok(DISCOVERY_ROUTERS.ethereum.map((a) => a.toLowerCase()).includes("0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45"));
+  assert.ok(!DISCOVERY_ROUTERS.ethereum.map((a) => a.toLowerCase()).includes("0x68b3465833fb72a70ecdf485e0e4c7b259ff2a24"));
   assert.ok(!DISCOVERY_ROUTERS.optimism.map((a) => a.toLowerCase()).includes("0x68b3465833fb72a70ecdf485e0e4c7b259ff2a24"));
 });
 

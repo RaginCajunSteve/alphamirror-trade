@@ -14,6 +14,9 @@ const DISCOVERY_BLOCKS = {
   arbitrum: 30_000n,
   optimism: 15_000n,
   bsc: 12_000n,
+  unichain: 40_000n,
+  linea: 20_000n,
+  scroll: 16_000n,
 };
 
 const WORKER_DISCOVERY_BLOCKS = {
@@ -80,33 +83,36 @@ export async function discoverFromRoutersRpc(env, perRouter = 60, chains = RPC_P
       console.log(`rpc-discover ${chain} router ${routerAddr.slice(0, 10)}… (${found.size}/${target})`);
 
       env.indexerBudget?.noteCall();
-      await fetchLogsChunked(
-        client,
-        { event: transferEvent, args: { to: routerAddr } },
-        fromBlock,
-        latest,
-        chain,
-        {
-          onError: env.indexerBudget?.noteError,
-          maxChunks: discoveryMaxChunks(chain, env),
-          onChunk: async (logs) => {
-            for (const log of logs) {
-              const from = log.args.from?.toLowerCase();
-              if (!isValidWallet(from)) continue;
-              const ts = await blockTimestamp(client, log.blockNumber, tsCache);
-              const row = found.get(from) ?? {
-                address: from,
-                chains: new Set(),
-                lastSeen: 0,
-              };
-              row.chains.add(chain);
-              row.lastSeen = Math.max(row.lastSeen, ts);
-              found.set(from, row);
-            }
-            return found.size < target;
+      for (const args of [{ to: routerAddr }, { from: routerAddr }]) {
+        if (found.size >= target) break;
+        await fetchLogsChunked(
+          client,
+          { event: transferEvent, args },
+          fromBlock,
+          latest,
+          chain,
+          {
+            onError: env.indexerBudget?.noteError,
+            maxChunks: discoveryMaxChunks(chain, env),
+            onChunk: async (logs) => {
+              for (const log of logs) {
+                const trader = (args.to ? log.args.from : log.args.to)?.toLowerCase();
+                if (!isValidWallet(trader) || trader === routerAddr.toLowerCase()) continue;
+                const ts = await blockTimestamp(client, log.blockNumber, tsCache);
+                const row = found.get(trader) ?? {
+                  address: trader,
+                  chains: new Set(),
+                  lastSeen: 0,
+                };
+                row.chains.add(chain);
+                row.lastSeen = Math.max(row.lastSeen, ts);
+                found.set(trader, row);
+              }
+              return found.size < target;
+            },
           },
-        },
-      );
+        );
+      }
     }
   }
 

@@ -17,11 +17,16 @@ const STABLE_SYMBOLS = new Set([
   "USDE",
 ]);
 
-const WETH_SYMBOLS = new Set(["WETH", "ETH", "SOL"]);
+const WETH_SYMBOLS = new Set(["WETH", "ETH"]);
 const WBTC_SYMBOLS = new Set(["WBTC", "BTC"]);
 const ETH_USD_ESTIMATE = 3_500;
 const BTC_USD_ESTIMATE = 100_000;
 const MIN_TRADE_USD = 8;
+
+const SOLANA_STABLE_MINTS = new Set([
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+]);
 
 /** Known stable / WETH contracts for USD estimation when symbol is missing (RPC logs). */
 const TOKEN_USD_KIND = {
@@ -64,13 +69,17 @@ const TOKEN_USD_KIND = {
 
 export function transferUsdEstimate(transfer) {
   const sym = (transfer.tokenSymbol || "").toUpperCase();
-  const contract = transfer.contractAddress?.toLowerCase();
-  const kind = contract ? TOKEN_USD_KIND[contract] : null;
-  const decimals = Number(transfer.tokenDecimal ?? 18);
+  const contract = transfer.contractAddress ?? "";
+  const contractKey = contract.toLowerCase();
+  const kind = contractKey ? TOKEN_USD_KIND[contractKey] : null;
+  const decimals = Number(transfer.tokenDecimal ?? (transfer.chain === "solana" ? 9 : 18));
   const raw = BigInt(transfer.value ?? "0");
   const amount = Number(raw) / 10 ** decimals;
   if (amount <= 0) return 0;
-  if (STABLE_SYMBOLS.has(sym) || kind === "stable") return amount;
+  const quoted = Number(transfer.priceUsd);
+  if (Number.isFinite(quoted) && quoted > 0) return amount * quoted;
+  if (SOLANA_STABLE_MINTS.has(contract) || STABLE_SYMBOLS.has(sym) || kind === "stable") return amount;
+  if (transfer.chain === "solana" || sym === "SOL") return 0;
   if (WETH_SYMBOLS.has(sym) || kind === "weth") return amount * ETH_USD_ESTIMATE;
   if (WBTC_SYMBOLS.has(sym) || kind === "wbtc") return amount * BTC_USD_ESTIMATE;
   return 0;
