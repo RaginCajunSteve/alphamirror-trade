@@ -21,7 +21,7 @@ const POS_URL = "https://web3.binance.com/bapi/defi/v3/public/wallet-direct/buw/
 const SITE = process.env.ALPHAMIRROR_SITE ?? "https://alphamirror.trade";
 const DRY = process.argv.includes("--dry-run");
 const KV_TTL = 3 * 24 * 3600;
-const MAX_HOLDINGS_WALLETS = 150;
+const MAX_HOLDINGS_WALLETS = 400;
 
 async function getJson(url, headers = {}) {
   const res = await fetch(url, {
@@ -144,11 +144,24 @@ async function main() {
   // Holdings for wallets shown on the site (site leaderboard) plus Binance BSC rows.
   const targets = new Map();
   try {
-    const site = await getJson(`${SITE}/api/leaderboard?window=30d`);
+    // alphamirror.trade answers 403 to GitHub runners, so read the repo snapshots first.
+    const { readFileSync } = await import("node:fs");
+    const elite = JSON.parse(readFileSync(new URL("../data/leaderboard-elite.json", import.meta.url), "utf8"));
+    for (const w of elite.wallets ?? []) if (w?.address) targets.set(w.address, w.chainsActive ?? []);
+    const cands = JSON.parse(readFileSync(new URL("../data/leaderboard-candidates.json", import.meta.url), "utf8"));
+    for (const c of Array.isArray(cands) ? cands : cands.wallets ?? []) {
+      if (c?.address && !targets.has(c.address)) targets.set(c.address, c.chains ?? []);
+    }
+  } catch (e) {
+    console.error("repo snapshots:", e.message);
+  }
+  try {
+    const site = await getJson(`${SITE}/api/leaderboard?window=30d`, { "User-Agent": "Mozilla/5.0 (alphamirror kv sync)" });
     for (const w of site.wallets ?? []) targets.set(w.address, w.chainsActive ?? []);
   } catch (e) {
     console.error("site leaderboard:", e.message);
   }
+  console.log("holdings targets:", targets.size);
   for (const rows of Object.values(periods)) for (const r of rows) if (r?.address) targets.set(String(r.address).toLowerCase(), ["bsc"]);
 
   let ok = 0;
