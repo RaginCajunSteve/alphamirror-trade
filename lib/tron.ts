@@ -194,10 +194,10 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /**
  * TronGrid meters keyed traffic in Credits with a per-second account limit (500 credits/s on this plan).
  * A 429 ("frequency limit(500) ... suspended for 30 s") suspends the whole account for ~30 s, so the goal is
- * to never trip it: send keyed calls one at a time, spaced out, and never retry into an active suspension.
+ * to never trip it: send keyed calls one at a time, at most one per second (a wallet lookup fires 4 calls), and never retry into an active suspension.
  */
-export const TRONGRID_MIN_SPACING_MS = 300;
-const TRONGRID_MAX_QUEUE_WAIT_MS = 5000;
+export const TRONGRID_MIN_SPACING_MS = 1050;
+const TRONGRID_MAX_QUEUE_WAIT_MS = 9000;
 const TRONGRID_429_MAX_WAIT_MS = 1500;
 
 let tronGridChain: Promise<void> = Promise.resolve();
