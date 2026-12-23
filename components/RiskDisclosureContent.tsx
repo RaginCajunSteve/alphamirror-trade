@@ -51,8 +51,8 @@ export function RiskDisclosureContent() {
         <h2>5. Copy trading and automated mirroring</h2>
         <ul>
           <li>A wallet’s past results do not predict future results. Copied trades may execute later and at worse prices than the tracked wallet’s trades.</li>
-          <li>Client-signed swaps (Solana, TRON, XRPL, Ethereum, Avalanche, BSC) are signed by you in your own wallet.</li>
-          <li>Pro EVM mirrors record signals only. The current MirrorRouter cannot spend USDC or execute swaps. Keeper transactions may fail or be delayed. Setup can request a USDC approval, which you can revoke in your wallet.</li>
+          <li>Client-signed swaps (Solana, TRON, XRPL, Ethereum, Avalanche, BSC, Optimism) are signed by you in your own wallet.</li>
+          <li>Pro EVM mirrors use the configured MirrorRouter. Until Optimism MirrorRouterV2 is deployed and configured, the Optimism router only records signals and cannot spend USDC or execute swaps. Keeper transactions may fail or be delayed. Setup can request a USDC approval, which you can revoke in your wallet.</li>
           <li>Paper mirroring is simulated and does not reflect real execution, slippage, or fees.</li>
         </ul>
       </section>

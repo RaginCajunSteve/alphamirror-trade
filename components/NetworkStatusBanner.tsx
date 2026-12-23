@@ -54,7 +54,7 @@ export function NetworkStatusBanner({ showMigrationPlan = false }: Props) {
           detected — no funds move.
         </li>
         <li>
-          <strong className="text-foreground">Live mirrors</strong> record signals on {liveNetworks} without executing swaps.
+          <strong className="text-foreground">Live mirrors</strong> use the configured MirrorRouter on {liveNetworks}.
         </li>
       </ul>
       {NETWORK_MODE === "testnet" && (

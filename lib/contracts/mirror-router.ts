@@ -9,11 +9,23 @@ import {
 export {
   canExecuteLiveOnChain,
   defaultLiveMirrorChainKeys,
+  getLegacyOptimismRouterAddress,
   getMirrorRouterAddressForChain,
+  getMirrorRouterCapability,
+  getOptimismMirrorRouterV2Address,
   liveExecutionChainsDeployed,
   liveExecutionChainsWithRouter,
   liveExecutionSummary,
 } from "../execution-config";
+
+export const mirrorRouterV2Abi = parseAbi([
+  "function setMirrorConfig(address alphaWallet, uint256 maxPerTradeUsd, uint256 maxDailyUsd, uint256 userRatioBps)",
+  "function pauseMirror(address alphaWallet)",
+  "function unpauseMirror(address alphaWallet)",
+  "function USDC() view returns (address)",
+  "function executeMirrorSwap((address user, address alphaWallet, bytes32 alphaTxHash, address dex, address tokenIn, address tokenOut, uint24 fee, uint256 amountIn, uint256 minAmountOut, uint256 deadline) p) returns (uint256 amountOut)",
+  "event MirrorSwapExecuted(address indexed user, address indexed alpha, bytes32 indexed alphaTxHash, address dex, address tokenIn, address tokenOut, uint256 amountIn, uint256 amountOut, uint256 usdcNotional)",
+]);
 
 export const mirrorRouterAbi = parseAbi([
   "constructor(address _keeper, address _usdc, address _initialSwapTarget)",

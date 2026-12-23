@@ -29,11 +29,11 @@ function buildSteps() {
     },
     {
       title: "The keeper records signals (Pro EVM)",
-      body: `The keeper watches wallets on ${watch}. Paper mode simulates trades. Live mode records signals on ${live}. The current MirrorRouter cannot transfer USDC or execute swaps.`,
+      body: `The keeper watches wallets on ${watch}. Paper mode simulates trades. Live mode uses the configured MirrorRouter on ${live}. On Optimism, the event-only router stays in use until MirrorRouterV2 is deployed and its address is configured.`,
     },
     {
-      title: "Client-signed mirrors (Solana, TRON, XRPL, Ethereum, Avalanche, BSC)",
-      body: "Separate path where Alpha Mirror builds an unsigned swap and you sign it in your own wallet: Jupiter on Solana (Phantom, Solflare), SunSwap V2 on TRON (TronLink), the XRPL DEX (Crossmark, GemWallet, Xaman), Uniswap V2 on Ethereum, Trader Joe on Avalanche, and PancakeSwap on BSC. Solana and BSC pendings appear on the dashboard. You pay only network costs and third-party DEX fees.",
+      title: "Client-signed mirrors (Solana, TRON, XRPL, Ethereum, Avalanche, BSC, Optimism)",
+      body: "Separate path where Alpha Mirror builds an unsigned swap and you sign it in your own wallet: Jupiter on Solana (Phantom, Solflare), SunSwap V2 on TRON (TronLink), the XRPL DEX (Crossmark, GemWallet, Xaman), Uniswap V2 on Ethereum, Trader Joe on Avalanche, PancakeSwap on BSC, and Uniswap V3 on OP Mainnet. Solana and BSC pendings appear on the dashboard. You pay only network costs and third-party DEX fees.",
     },
     {
       title: "You stay in control",
@@ -51,7 +51,7 @@ export default function HowItWorksPage() {
         <h1 className="text-3xl font-bold">How it works</h1>
         <p className="mt-3 text-lg text-muted">
           Built for retail traders who want to follow proven on-chain performers without giving up
-          custody. Pro EVM mirrors record signals on-chain. For client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche, and BSC, you sign each transaction yourself.
+          custody. Pro EVM mirrors use the configured MirrorRouter on each live network. For client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche, BSC, and Optimism, you sign each transaction yourself.
         </p>
       </div>
 
@@ -72,9 +72,9 @@ export default function HowItWorksPage() {
       </ol>
 
       <div className="rounded-lg border border-border bg-surface p-4 text-sm">
-        <p className="font-medium">Client-signed mirrors on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC</p>
+        <p className="font-medium">Client-signed mirrors on Solana, TRON, XRPL, Ethereum, Avalanche, BSC &amp; Optimism</p>
         <p className="mt-1 text-muted">
-          In addition to configured Pro mirrors, you can copy wallets by signing swaps yourself. When tracked Solana wallets trade (Helius webhooks), or BSC wallets trade on Pancake, pendings surface on your dashboard, and you sign a direct Jupiter or Pancake swap in your wallet. TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), and Avalanche (Trader Joe) wallets can be copied from their copy pages. Alpha Mirror charges no per-trade platform fee on these swaps; you pay only network costs (gas, priority fees, Sender tips, TRON Energy/Bandwidth) and third-party DEX fees. See the guide on the dashboard or live mirror setup for details.
+          In addition to configured Pro mirrors, you can copy wallets by signing swaps yourself. When tracked Solana wallets trade (Helius webhooks), or BSC wallets trade on Pancake, pendings surface on your dashboard, and you sign a direct Jupiter or Pancake swap in your wallet. TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), Avalanche (Trader Joe), and Optimism (Uniswap V3) wallets can be copied from their copy pages. Alpha Mirror charges no per-trade platform fee on these swaps; you pay only network costs (gas, priority fees, Sender tips, TRON Energy/Bandwidth) and third-party DEX fees. See the guide on the dashboard or live mirror setup for details.
         </p>
       </div>
 

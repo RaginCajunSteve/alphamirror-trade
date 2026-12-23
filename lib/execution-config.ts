@@ -32,7 +32,7 @@ const ARBITRUM_MAINNET: ExecutionChainConfig = {
 const OPTIMISM_MAINNET: ExecutionChainConfig = {
   chainKey: "optimism",
   viemChain: optimism,
-  usdcAddress: "0x0b2C639c533813f4Aa9D7837CA06a1b2E4C8e7",
+  usdcAddress: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
   routerEnvKey: "NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM",
   label: "Optimism",
 };
@@ -48,7 +48,42 @@ const ROUTER_BY_ENV_KEY: Record<string, `0x${string}` | undefined> = {
     .NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM as `0x${string}` | undefined,
   NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM: process.env
     .NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM as `0x${string}` | undefined,
+  NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2: process.env
+    .NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2 as `0x${string}` | undefined,
 };
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+function usableRouterAddress(addr: string | undefined): `0x${string}` | undefined {
+  if (!addr || addr === ZERO_ADDRESS) return undefined;
+  return addr as `0x${string}`;
+}
+
+/** Event-only Optimism MirrorRouter currently deployed on OP Mainnet. */
+export function getLegacyOptimismRouterAddress(): `0x${string}` | undefined {
+  return usableRouterAddress(ROUTER_BY_ENV_KEY.NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM);
+}
+
+/**
+ * Swap-capable MirrorRouterV2 on OP Mainnet. Unset until the owner deploys it.
+ * Live config must not point at an address that has no code.
+ */
+export function getOptimismMirrorRouterV2Address(): `0x${string}` | undefined {
+  return usableRouterAddress(ROUTER_BY_ENV_KEY.NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2);
+}
+
+export type MirrorRouterCapability = "event-only" | "swap-v2" | "base-swap" | "none";
+
+export function getMirrorRouterCapability(chainKey: Chain): MirrorRouterCapability {
+  if (chainKey === "optimism") {
+    if (getOptimismMirrorRouterV2Address()) return "swap-v2";
+    if (getLegacyOptimismRouterAddress()) return "event-only";
+    return "none";
+  }
+  if (chainKey === "base" && getMirrorRouterAddressForChain("base")) return "base-swap";
+  if (getMirrorRouterAddressForChain(chainKey)) return "event-only";
+  return "none";
+}
 
 export function getExecutionChainConfig(
   chainKey: Chain,
@@ -64,11 +99,10 @@ export function getMirrorRouterAddressForChain(
 ): `0x${string}` | undefined {
   const cfg = getExecutionChainConfig(chainKey);
   if (!cfg) return undefined;
-  const addr = ROUTER_BY_ENV_KEY[cfg.routerEnvKey];
-  if (!addr || addr === "0x0000000000000000000000000000000000000000") {
-    return undefined;
+  if (chainKey === "optimism") {
+    return getOptimismMirrorRouterV2Address() ?? getLegacyOptimismRouterAddress();
   }
-  return addr as `0x${string}`;
+  return usableRouterAddress(ROUTER_BY_ENV_KEY[cfg.routerEnvKey]);
 }
 
 export function liveExecutionChainsWithRouter(

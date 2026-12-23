@@ -4,7 +4,10 @@ import { getIndexerEnv } from "@/lib/indexer/rpc-client";
 import { raceJsonRpc } from "@/lib/indexer/fast-rpc";
 import {
   DIRECT_DEX_CONFIG,
+  SWAP_ROUTER02_ADDRESS_THIS,
   V2_ROUTER_ABI,
+  V3_QUOTER_ABI,
+  V3_SWAP_ROUTER_ABI,
   getDirectDexPair,
   isDirectDexChain,
 } from "@/lib/lowest-cost/evm-direct-dex";
@@ -18,7 +21,7 @@ export async function GET(request: NextRequest) {
   const rawChain = (request.nextUrl.searchParams.get("chain") ?? "ethereum").toLowerCase();
   if (!isDirectDexChain(rawChain)) {
     return NextResponse.json(
-      { ok: false, error: "Unsupported chain. Expected ethereum or avalanche." },
+      { ok: false, error: "Unsupported chain. Expected ethereum, avalanche, or optimism." },
       { status: 400 },
     );
   }
@@ -52,6 +55,18 @@ export async function GET(request: NextRequest) {
       { ok: false, error: "Invalid token amount precision." },
       { status: 400 },
     );
+  }
+
+  if (cfg.kind === "v3") {
+    return quoteOptimismV3({
+      cfg,
+      pair,
+      amountStr,
+      amountInWei,
+      slippageBps,
+      recipient,
+      parsedNum,
+    });
   }
 
   const path: `0x${string}`[] = [pair.tokenInAddress, pair.tokenOutAddress];
@@ -123,7 +138,7 @@ export async function GET(request: NextRequest) {
   let txValueHex: `0x${string}`;
 
   if (pair.isNativeIn) {
-    methodName = cfg.swapNativeForTokensFn;
+    methodName = cfg.swapNativeForTokensFn!;
     txData = encodeFunctionData({
       abi: V2_ROUTER_ABI,
       functionName: methodName,
@@ -131,7 +146,7 @@ export async function GET(request: NextRequest) {
     });
     txValueHex = ("0x" + amountInWei.toString(16)) as `0x${string}`;
   } else {
-    methodName = cfg.swapTokensForNativeFn;
+    methodName = cfg.swapTokensForNativeFn!;
     txData = encodeFunctionData({
       abi: V2_ROUTER_ABI,
       functionName: methodName,
@@ -183,5 +198,166 @@ export async function GET(request: NextRequest) {
     {
       headers: { "Cache-Control": "no-store" },
     },
+  );
+}
+
+async function quoteOptimismV3({
+  cfg,
+  pair,
+  amountStr,
+  amountInWei,
+  slippageBps,
+  recipient,
+  parsedNum,
+}: {
+  cfg: (typeof DIRECT_DEX_CONFIG)["optimism"];
+  pair: ReturnType<typeof getDirectDexPair>;
+  amountStr: string;
+  amountInWei: bigint;
+  slippageBps: number;
+  recipient: `0x${string}`;
+  parsedNum: number;
+}) {
+  const env = await getIndexerEnv();
+  const quoter = cfg.quoterAddress;
+  if (!quoter) {
+    return NextResponse.json({ ok: false, error: "Optimism quoter is not configured." }, { status: 500 });
+  }
+
+  let best: { fee: number; amountOut: bigint } | null = null;
+  let lastError = "V3 quote failed";
+  for (const fee of cfg.feeTiers ?? [500, 3000]) {
+    try {
+      const data = encodeFunctionData({
+        abi: V3_QUOTER_ABI,
+        functionName: "quoteExactInputSingle",
+        args: [{
+          tokenIn: pair.tokenInAddress,
+          tokenOut: pair.tokenOutAddress,
+          amountIn: amountInWei,
+          fee,
+          sqrtPriceLimitX96: BigInt(0),
+        }],
+      });
+      const rawHex = await raceJsonRpc<string>(
+        "optimism",
+        "eth_call",
+        [{ to: quoter, data }, "latest"],
+        env,
+        4_000,
+      );
+      const decoded = decodeFunctionResult({
+        abi: V3_QUOTER_ABI,
+        functionName: "quoteExactInputSingle",
+        data: rawHex as `0x${string}`,
+      }) as readonly [bigint, bigint, number, bigint];
+      const amountOut = decoded[0];
+      if (amountOut > BigInt(0) && (!best || amountOut > best.amountOut)) {
+        best = { fee, amountOut };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  if (!best) {
+    return NextResponse.json(
+      { ok: false, error: `Live DEX quote unavailable on ${cfg.label}: ${lastError}` },
+      { status: 502 },
+    );
+  }
+
+  const minAmountOutWei = (best.amountOut * BigInt(10_000 - slippageBps)) / BigInt(10_000);
+  const amountOutFormatted = Number(formatUnits(best.amountOut, pair.decimalsOut));
+  const minAmountOutFormatted = Number(formatUnits(minAmountOutWei, pair.decimalsOut));
+  const deadline = Math.floor(Date.now() / 1000) + 300;
+
+  let methodName = "exactInputSingle";
+  let txData: `0x${string}`;
+  let txValueHex: `0x${string}` = "0x0";
+
+  if (pair.isNativeIn) {
+    txData = encodeFunctionData({
+      abi: V3_SWAP_ROUTER_ABI,
+      functionName: "exactInputSingle",
+      args: [{
+        tokenIn: pair.tokenInAddress,
+        tokenOut: pair.tokenOutAddress,
+        fee: best.fee,
+        recipient,
+        amountIn: amountInWei,
+        amountOutMinimum: minAmountOutWei,
+        sqrtPriceLimitX96: BigInt(0),
+      }],
+    });
+    txValueHex = ("0x" + amountInWei.toString(16)) as `0x${string}`;
+  } else {
+    const swapData = encodeFunctionData({
+      abi: V3_SWAP_ROUTER_ABI,
+      functionName: "exactInputSingle",
+      args: [{
+        tokenIn: pair.tokenInAddress,
+        tokenOut: pair.tokenOutAddress,
+        fee: best.fee,
+        recipient: SWAP_ROUTER02_ADDRESS_THIS,
+        amountIn: amountInWei,
+        amountOutMinimum: minAmountOutWei,
+        sqrtPriceLimitX96: BigInt(0),
+      }],
+    });
+    const unwrapData = encodeFunctionData({
+      abi: V3_SWAP_ROUTER_ABI,
+      functionName: "unwrapWETH9",
+      args: [minAmountOutWei, recipient],
+    });
+    txData = encodeFunctionData({
+      abi: V3_SWAP_ROUTER_ABI,
+      functionName: "multicall",
+      args: [[swapData, unwrapData]],
+    });
+    methodName = "multicall";
+  }
+
+  return NextResponse.json(
+    {
+      ok: true,
+      chain: cfg.chain,
+      chainLabel: cfg.label,
+      chainId: cfg.chainId,
+      chainHex: cfg.chainHex,
+      routerName: cfg.routerName,
+      routerAddress: cfg.routerAddress,
+      pair: {
+        id: pair.id,
+        label: pair.label,
+        tokenInSymbol: pair.tokenInSymbol,
+        tokenOutSymbol: pair.tokenOutSymbol,
+        tokenInAddress: pair.tokenInAddress,
+        tokenOutAddress: pair.tokenOutAddress,
+        isNativeIn: pair.isNativeIn,
+        decimalsIn: pair.decimalsIn,
+        decimalsOut: pair.decimalsOut,
+      },
+      amountIn: amountStr,
+      amountInWei: amountInWei.toString(),
+      amountOutWei: best.amountOut.toString(),
+      amountOutFormatted: Number(amountOutFormatted.toFixed(pair.decimalsOut === 6 ? 4 : 6)),
+      minAmountOutWei: minAmountOutWei.toString(),
+      minAmountOutFormatted: Number(minAmountOutFormatted.toFixed(pair.decimalsOut === 6 ? 4 : 6)),
+      effectiveRate: parsedNum > 0 ? Number((amountOutFormatted / parsedNum).toFixed(6)) : 0,
+      slippageBps,
+      deadline,
+      methodName,
+      fee: best.fee,
+      unsignedTx: {
+        to: cfg.routerAddress,
+        data: txData,
+        value: txValueHex,
+        chainId: cfg.chainId,
+        chainHex: cfg.chainHex,
+      },
+      quotedAt: new Date().toISOString(),
+    },
+    { headers: { "Cache-Control": "no-store" } },
   );
 }

@@ -37,27 +37,20 @@ export function LeaderboardTable({
             <th className="px-4 py-3 font-medium">Strategy</th>
             <th className="px-4 py-3 font-medium">ROI</th>
             <th className="px-4 py-3 font-medium">Win rate</th>
-            <th className="px-4 py-3 font-medium">DEX / moves</th>
+            <th className="px-4 py-3 font-medium">Trades</th>
             <th className="px-4 py-3 font-medium">Chains</th>
-            <th className="px-4 py-3 font-medium"></th>
+            <th className="px-4 py-3 font-medium">Copy</th>
           </tr>
         </thead>
         <tbody>
           {wallets.map((wallet, i) => {
             const score = wallet.scores[window];
-            const txLabel = isEnriched(wallet)
-              ? wallet.enrichment.dexSwapCount > 0
-                ? `${wallet.enrichment.dexSwapCount} swaps`
-                : wallet.enrichment.recentTransferCount > 0
-                  ? `${wallet.enrichment.recentTransferCount} moves`
-                  : wallet.enrichment.swapErrors.length > 0
-                    ? "RPC limited"
-                    : wallet.enrichment.live
-                      ? wallet.enrichment.totalTxCount > 0
-                        ? `${wallet.enrichment.totalTxCount.toLocaleString()} txs`
-                        : "0 activity"
-                      : "—"
-              : "—";
+            const trades = score.tradeCount;
+            const txLabel = Number.isFinite(trades) && trades > 0
+              ? `${trades.toLocaleString()} ${trades === 1 ? "trade" : "trades"}`
+              : isEnriched(wallet) && wallet.enrichment.swapErrors.length > 0
+                ? "—"
+                : "—";
             return (
               <tr
                 key={wallet.address}

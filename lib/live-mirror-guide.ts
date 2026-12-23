@@ -70,7 +70,7 @@ export function liveMirrorGuidePlainText(): string {
     "   For each selected chain, MetaMask will prompt you to:",
     "   a) Switch to that network",
     "   b) Confirm setMirrorConfig on MirrorRouter (sets your caps on-chain)",
-    "   c) Review the USDC approval for MirrorRouter. The current router cannot spend USDC or execute swaps.",
+    "   c) Review the USDC approval for MirrorRouter. The event-only Optimism router cannot spend USDC; MirrorRouterV2 uses the allowance only for keeper-triggered swaps.",
     "",
     "   Execution networks & contracts:",
     chainLines,

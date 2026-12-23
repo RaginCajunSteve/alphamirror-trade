@@ -21,7 +21,7 @@ export default async function HomePage() {
           <span className="text-muted">Keep your keys.</span>
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg text-muted">
-          Explore wallets with strong historical results across {indexChains}. Sign your own swaps on Solana, TRON, XRPL, Ethereum, Avalanche or BSC. Pro EVM mirrors record signals on-chain without moving USDC or executing swaps.
+          Explore wallets with strong historical results across {indexChains}. Sign your own swaps on Solana, TRON, XRPL, Ethereum, Avalanche, BSC, or Optimism. Pro EVM mirrors use the configured MirrorRouter for each network.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-4">
           <Link
@@ -126,8 +126,8 @@ export default async function HomePage() {
             <p className="text-muted">Open an XRPL wallet from the <Link href="/leaderboard?chain=xrpl" className="text-accent underline">leaderboard</Link> and sign XRPL DEX OfferCreate mirrors natively in Crossmark, GemWallet, or Xaman.</p>
           </div>
           <div>
-            <p className="font-medium mb-2">Ethereum &amp; Avalanche (Uniswap V2, Trader Joe)</p>
-            <p className="text-muted">Open an Ethereum or Avalanche wallet and sign direct DEX swaps in your EVM wallet. You keep full custody on every client-signed path.</p>
+            <p className="font-medium mb-2">Ethereum, Avalanche &amp; Optimism</p>
+            <p className="text-muted">Open an Ethereum, Avalanche, or Optimism wallet and sign direct DEX swaps in your EVM wallet. You keep full custody on every client-signed path.</p>
           </div>
         </div>
         <p className="mt-4 text-xs text-muted">See full details on <Link href="/how-it-works" className="underline">How it works</Link> or the dashboard after connecting a wallet. Request additional Solana alphas via support chat.</p>

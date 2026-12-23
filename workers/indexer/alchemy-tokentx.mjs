@@ -1,4 +1,5 @@
 import { rpcUrlsFor } from "./rpc-client.mjs";
+import { DISCOVERY_ROUTERS } from "./routers.mjs";
 
 const ALCHEMY_CHAIN_SLUG = {
   ethereum: "eth-mainnet",
@@ -41,10 +42,12 @@ export async function alchemyChainReady(env, chainKey) {
   if (readyCache.has(chainKey)) return readyCache.get(chainKey);
 
   try {
+    const probeRouter = (DISCOVERY_ROUTERS[chainKey] ?? [])[0]
+      ?? "0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24";
     await alchemyAssetTransfers(baseUrl, {
       fromBlock: "0x0",
       toBlock: "latest",
-      toAddress: "0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24",
+      toAddress: probeRouter,
       category: ["erc20"],
       maxCount: "0x1",
       order: "desc",

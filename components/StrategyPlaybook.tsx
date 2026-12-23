@@ -17,7 +17,7 @@ export function StrategyPlaybook({ strategy }: { strategy: Strategy }) {
         </div>
         <div className="rounded-lg bg-surface-2 px-3 py-2 text-center">
           <p className="text-xs text-muted">Risk score</p>
-          <p className="text-lg font-semibold">{strategy.riskScore}/10</p>
+          <p className="text-lg font-semibold">{Number(strategy.riskScore).toFixed(1)}/10</p>
         </div>
       </div>
 

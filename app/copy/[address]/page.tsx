@@ -16,6 +16,19 @@ import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
 import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress } from "@/lib/scoring";
 import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import type { Metadata } from "next";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ address: string }>;
+}): Promise<Metadata> {
+  const { address } = await params;
+  return {
+    title: `Copy ${formatAddress(address)}`,
+    alternates: { canonical: `/copy/${address}` },
+  };
+}
 
 export async function generateStaticParams() {
   try {
@@ -123,7 +136,7 @@ export default async function CopyWalletPage({
     (await findBinanceBscWallet(address, await getDataContext()));
   if (!wallet) notFound();
 
-  const directDexChain = wallet.chainsActive.find((c): c is DirectDexChain => isDirectDexChain(c));
+  const directDexChains = wallet.chainsActive.filter((c): c is DirectDexChain => isDirectDexChain(c));
 
   return (
     <>
@@ -133,10 +146,14 @@ export default async function CopyWalletPage({
         <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(wallet.address)}</h1>
         <p className="mt-2 text-muted">{wallet.strategy.archetype}</p>
       </div>
-      {directDexChain && (
-        <EvmDirectDexPanel alphaAddress={wallet.address} chain={directDexChain} />
-      )}
-      <MirrorConfigForm alphaWallet={wallet.address} isBscTarget={wallet.chainsActive.includes("bsc")} />
+      {directDexChains.map((chain) => (
+        <EvmDirectDexPanel key={chain} alphaAddress={wallet.address} chain={chain} />
+      ))}
+      <MirrorConfigForm
+        alphaWallet={wallet.address}
+        isBscTarget={wallet.chainsActive.includes("bsc")}
+        showSolanaConnect={false}
+      />
       <LiveMirrorGuide />
     </div>
     <LegalNotice action="connecting your wallet or signing a transaction" />

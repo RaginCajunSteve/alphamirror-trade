@@ -47,6 +47,11 @@ jobs:
       - run: node --experimental-strip-types --test tests/wallet-stats-csp.test.mjs
       - run: node --experimental-strip-types --test tests/binance-ai-skills.test.mjs
       - run: node --experimental-strip-types --test tests/binance-bsc-leaderboard.test.mjs
+      - run: node --experimental-strip-types --test tests/optimism-mirror-v2.test.mjs
+      - run: node --experimental-strip-types --test tests/status-stale.test.mjs
+      - run: node --experimental-strip-types --test tests/client-signed-optimism.test.mjs
+      - run: node --experimental-strip-types --test tests/base-swap.test.mjs
+      - run: node --experimental-strip-types --test tests/mirror-router-v2.test.mjs
 
   deploy-main-app:
     needs: checks

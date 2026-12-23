@@ -23,7 +23,16 @@ import {
   liveExecutionChainsWithRouter,
   liveExecutionSummary,
   mirrorRouterAbi,
+  getMirrorRouterCapability,
 } from "@/lib/contracts/mirror-router";
+
+function liveMirrorSetupCopy(): string {
+  const op = getMirrorRouterCapability("optimism");
+  if (op === "swap-v2") {
+    return "On Optimism, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. Per-trade caps, daily caps, minAmountOut, and deadline are enforced on-chain. Base uses its own swap-capable router. Arbitrum still records signals only. Network gas applies. No platform fee is charged.";
+  }
+  return "On Optimism and Arbitrum, the current MirrorRouter only records signals and cannot spend USDC or execute swaps. Base can execute swaps when its swap-capable router is deployed. Setup may still request a USDC approval. Network gas applies. No platform fee is charged.";
+}
 import { liveExecutionNetworksLabel } from "@/lib/network-config";
 import type { ExecutionChainConfig } from "@/lib/execution-config";
 import { isXrplAddress } from "@/lib/validation";
@@ -32,7 +41,15 @@ import { switchToBscForTarget } from "@/lib/bsc-wallet-switch";
 
 const ALL_CHAINS: Chain[] = WATCH_CHAINS;
 
-export function MirrorConfigForm({ alphaWallet, isBscTarget = false }: { alphaWallet: string; isBscTarget?: boolean }) {
+export function MirrorConfigForm({
+  alphaWallet,
+  isBscTarget = false,
+  showSolanaConnect = false,
+}: {
+  alphaWallet: string;
+  isBscTarget?: boolean;
+  showSolanaConnect?: boolean;
+}) {
   const { connector, isConnected } = useAccount();
   const bscSwitchAttempted = useRef(false);
   useEffect(() => {
@@ -55,7 +72,7 @@ export function MirrorConfigForm({ alphaWallet, isBscTarget = false }: { alphaWa
         <div className="mx-auto mt-4 max-w-sm text-left">
           <EvmWalletPicker />
         </div>
-        <ConnectSolana />
+        {showSolanaConnect && <ConnectSolana />}
       </div>
     );
   }
@@ -141,6 +158,21 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
     });
     if (publicClient) {
       await publicClient.waitForTransactionReceipt({ hash: approveHash });
+    }
+
+    // MirrorRouterV2 sells pull WETH from the user. USDC-only approval cannot fund sells.
+    if (cfg.chainKey === "optimism" && getMirrorRouterCapability("optimism") === "swap-v2") {
+      setTxStep("Confirm WETH approve on Optimism...");
+      const wethApprove = await writeContractAsync({
+        address: "0x4200000000000000000000000000000000000006",
+        abi: erc20ApproveAbi,
+        functionName: "approve",
+        args: [routerAddress, parseUnits("2", 18)],
+        chainId: cfg.viemChain.id,
+      });
+      if (publicClient) {
+        await publicClient.waitForTransactionReceipt({ hash: wethApprove });
+      }
     }
   }
 
@@ -341,7 +373,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
               ? `prompts setMirrorConfig + USDC on ${liveExecutionChainsWithRouter(chains).map((c) => c.label).join(", ")}`
               : "on-chain txs pending MirrorRouter deployment for selected chains"}
           </p>
-          <p>MirrorRouter only records signals. Setup requests USDC approval, but this router cannot spend USDC or execute swaps. Network gas applies. No platform fee is charged.</p>
+          <p>{liveMirrorSetupCopy()}</p>
           {liveExecutionChainsWithRouter(chains).map((cfg) => (
             <p key={cfg.chainKey} className="font-mono text-xs">
               {cfg.label} router: {getMirrorRouterAddressForChain(cfg.chainKey)}

@@ -367,9 +367,11 @@ export async function runLeaderboardIndexer(kv, env, options = {}) {
   if (!kv) throw new Error("DATA_KV binding required");
   const now = options.now ?? new Date();
   const state = normalizeRunnerState(await kvGet(kv, KV_FAILOVER_STATE, null), now);
-  if (options.bypassCooldown !== true && shouldCloudflareSkip(state, now).skip) {
+  const metaPreview = await kvGet(kv, KV_META, null);
+  const skip = shouldCloudflareSkip(state, now, metaPreview?.scoredAt ?? null);
+  if (options.bypassCooldown !== true && skip.skip) {
     console.log("leaderboard-indexer cooldown until", state.switchBackAt);
-    return { skipped: true, activeRunner: "pi17", switchBackAt: state.switchBackAt, reason: state.reason };
+    return { skipped: true, activeRunner: "pi17", switchBackAt: state.switchBackAt, reason: skip.reason };
   }
 
   const budget = createPaywallBudget(env, state, now);

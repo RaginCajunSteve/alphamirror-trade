@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getMaintenanceWindows, getOpsState } from "@/lib/ops/storage";
-import { getPublicStatus } from "@/lib/ops/status";
+import { getDetailedPublicStatus } from "@/lib/ops/status";
 import { formatMaintenanceRange } from "@/lib/ops/maintenance";
 
 export const dynamic = "force-dynamic";
 
 export default async function StatusPage() {
   const [status, windows, state] = await Promise.all([
-    getPublicStatus(),
+    getDetailedPublicStatus(),
     getMaintenanceWindows(),
     getOpsState(),
   ]);
@@ -48,6 +48,19 @@ export default async function StatusPage() {
             Last checked: {new Date(status.lastCheckedAt).toUTCString()}
           </p>
         )}
+        {status.subsystems?.indexerScoredAt && (
+          <p className="mt-2 text-xs text-muted">
+            Leaderboard scored: {new Date(status.subsystems.indexerScoredAt).toUTCString()}
+            {status.subsystems.indexerFresh ? "" : " (stale)"}
+          </p>
+        )}
+        {status.subsystems?.degradedReasons?.length ? (
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-200">
+            {status.subsystems.degradedReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        ) : null}
       </section>
 
       {status.maintenance?.updates?.length ? (

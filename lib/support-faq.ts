@@ -64,7 +64,7 @@ export const supportFaq: FaqItem[] = [
   {
     question: "Which chains does mirroring use?",
     answer: isMainnet
-      ? `The leaderboard indexes traders on ${indexChains}. Pro mirrors record signals only on ${execNets}. You can sign swaps yourself on Solana, TRON, XRPL, Ethereum, Avalanche and BSC.`
+      ? `The leaderboard indexes traders on ${indexChains}. Pro mirrors use the configured MirrorRouter on ${execNets}. You can sign swaps yourself on Solana, TRON, XRPL, Ethereum, Avalanche, BSC and Optimism.`
       : `The leaderboard indexes traders across ${indexChains}. Paper mirrors simulate trades. Live mode records signals on ${execNets}.`,
   },
   {
