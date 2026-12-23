@@ -10,7 +10,8 @@ const compat = new FlatCompat({
 });
 
 const eslintConfig = [
-  { ignores: [".next/", ".open-next/", ".wrangler/", "next-env.d.ts"] },
+  // .agents/ holds unmodified vendored third-party agent skills (XRPL, Binance), not app code.
+  { ignores: [".next/", ".open-next/", ".wrangler/", "next-env.d.ts", ".agents/"] },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
 ];
 

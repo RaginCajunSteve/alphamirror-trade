@@ -17,6 +17,12 @@
 - XRPL trust lines: [trust lines](https://xrpl.org/docs/concepts/tokens/fungible-tokens/trust-lines-and-issuing)
 - XRPL DEX: [decentralized exchange](https://xrpl.org/docs/concepts/tokens/decentralized-exchange)
 
+## Binance.US and BSC / BNB Chain
+- BSC wallets are ranked on the leaderboard, and client-signed swaps on BSC use PancakeSwap; users sign every transaction in their own wallet.
+- Exchange / spot API references use Binance.US: REST `https://api.binance.us` (for example `/api/v3/ticker/price?symbol=BTCUSD`) and WebSocket streams `wss://stream.binance.us:9443`. Binance.US is spot only.
+- [Binance.US API documentation](https://docs.binance.us)
+- Official Binance AI agent skills: [binance-skills-hub](https://github.com/binance/binance-skills-hub) (vendored in this repo under `.agents/skills/`; see `.agents/skills/BINANCE-SKILLS-SOURCE.md`).
+
 ## Legal
 - [Terms of Service](https://alphamirror.trade/terms)
 - [Privacy Policy](https://alphamirror.trade/privacy)

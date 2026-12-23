@@ -32,3 +32,23 @@ Desk rule that overrides the upstream skills: build and simulate only; never sig
 - `components/XrplCopyPanel.tsx` — non-custodial XRPL DEX copy panel (book_offers / amm_info quotes, OfferCreate with Immediate-or-Cancel, Crossmark / GemWallet / Xaman).
 - `lib/xrpl-support-knowledge.ts` — XRPL facts used by the support chat assistant, email drafts, investigator, and /support FAQ.
 - `tests/xrpl-support.test.mjs`, `tests/xrpl-ai-support.test.mjs` — XRPL tests.
+
+## Binance AI tools and skills (Binance.US for exchange / spot)
+Official skills source: https://github.com/binance/binance-skills-hub and https://developers.binance.com/en/docs/sdks-tools/integrations/skills-hub
+
+**US restriction:** the owner is US-based. All centralized-exchange (CEX) and spot API work targets **Binance.US**, not global Binance. Global `binance.com`, `api.binance.com`, and the global Binance Agentic MCP server `https://agent.binance.com/mcp/agentic` are geo-blocked in the US. See `.agents/skills/BINANCE-US.md`.
+
+Binance.US endpoints:
+- REST: `https://api.binance.us` — e.g. `GET /api/v3/ping`, `GET /api/v3/ticker/price?symbol=BTCUSD`, `/api/v3/exchangeInfo`, `/api/v3/depth`, `/api/v3/klines`.
+- WebSocket streams: `wss://stream.binance.us:9443` — e.g. `wss://stream.binance.us:9443/ws/btcusd@trade`.
+- Spot only (USD pairs such as `BTCUSD`); no global Binance futures, margin, or Convert.
+- Authenticated calls read credentials only from the env vars `BINANCE_US_API_KEY` and `BINANCE_US_API_SECRET`. Never commit, log, or print them.
+- Docs: https://docs.binance.us
+- MCP: the global `binance-mcp-server` (`https://agent.binance.com/mcp/agentic`, OAuth 2.1 + PKCE) is documented at https://developers.binance.com/en/docs/agent-native/mcp-server but is not usable from the US. There is no official Binance.US MCP server.
+
+Official skills vendored in this repo (unmodified upstream copies; see `.agents/skills/BINANCE-SKILLS-SOURCE.md` for the source commit and full list):
+- BSC / BNB Chain and on-chain research (most relevant to Alpha Mirror, which ranks BSC wallets on `/leaderboard` and supports client-signed PancakeSwap swaps on BSC): `.agents/skills/binance-leaderboard/`, `binance-wallet-tracker/`, `query-address-info/`, `query-token-info/`, `query-token-audit/`, `trading-signal/`, `binance-trading-signal/`, `crypto-market-rank/`, `meme-rush/`.
+- Wallet actions: `.agents/skills/binance-agentic-wallet/`, `binance-onchain-copy-trader/`.
+- Global Binance exchange/product skills, kept as reference only (their CEX endpoints are global Binance, so use Binance.US endpoints above instead): `.agents/skills/binance/`, `fiat/`, `onchain-pay/`, `p2p/`, `payment/`, `academy-skill/`, `square-post/`, plus `binance-prediction-updown/`, `binance-sports-ai-analyzer/`, `binance-tokenized-securities-info/`.
+
+Rules that override the upstream skills: use them for reference and read-only research only. Never place, cancel, or modify an order, swap, transfer, withdrawal, payment, or public post without the owner's explicit confirmation of that exact action. Alpha Mirror stays non-custodial: users sign in their own wallets, and no Binance skill or MCP tool signs or submits on a user's behalf.
