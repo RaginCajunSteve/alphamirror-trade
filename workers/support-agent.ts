@@ -135,7 +135,7 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
         this.ctx.waitUntil(
           this.env.DATA_KV.put("support-chat:last-error", JSON.stringify({ at: new Date().toISOString(), detail: detail.slice(0, 800) })).catch(() => {}),
         );
-        return "An error occurred.";
+        return "Support reply failed: " + detail.slice(0, 400);
       },
     });
   }
