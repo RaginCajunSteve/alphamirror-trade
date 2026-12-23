@@ -222,6 +222,13 @@ test("keeperTick XRPL paper fill with no reachable price feed records unavailabl
 
 test("instant XRPL paper fill endpoint records a simulated execution on the user's paper mirror", async (t) => {
   reset();
+  // CI has no ALCHEMY_API_KEY; set a dummy so the mocked Alchemy Prices path is exercised.
+  const prevAlchemyKey = process.env.ALCHEMY_API_KEY;
+  process.env.ALCHEMY_API_KEY = "test";
+  t.after(() => {
+    if (prevAlchemyKey === undefined) delete process.env.ALCHEMY_API_KEY;
+    else process.env.ALCHEMY_API_KEY = prevAlchemyKey;
+  });
   const body = { alphaWallet: XRPL_ALPHA, pairId: "xrp-rlusd", amountIn: 100, estimatedOut: 76.5, quoteSource: "book_offers", slippagePct: 1 };
   assert.equal((await fillRoute.POST(post("/api/mirrors/xrpl-paper-fill", body))).status, 401);
   assert.equal((await fillRoute.POST(post("/api/mirrors/xrpl-paper-fill", { ...body, alphaWallet: "0x" + "a1".repeat(20) }, await cookie()))).status, 400);
