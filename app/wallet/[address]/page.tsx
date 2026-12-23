@@ -24,6 +24,9 @@ function formatRiskAdj(s: { riskAdjRoi: number; tradeCount: number }): string {
 }
 import type { Window } from "@/lib/types";
 
+// Render on request so the Binance Web3 holdings card can read the KV snapshot filled by the sync job.
+export const dynamic = "force-dynamic";
+
 export async function generateStaticParams() {
   try {
     const dataDir = path.join(process.cwd(), "data");
