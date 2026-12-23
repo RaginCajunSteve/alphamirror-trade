@@ -141,13 +141,9 @@ export async function getSubscription(userAddress: string): Promise<Subscription
 
 export async function resolveSubscription(userAddress: string) {
   const subs = await readDataJson<Subscription[]>("subscriptions.json", []);
-  const row = subs.find(s => sameOwner(s.userAddress, userAddress));
-  if (!row) {
-    const subscription: Subscription = {
-      userAddress, plan: "free", startedAt: new Date().toISOString(),
-    };
-    return { subscription, stripeStatus: undefined };
-  }
+  const row: Subscription = subs.find(s => sameOwner(s.userAddress, userAddress)) ?? {
+    userAddress, plan: "free", startedAt: new Date().toISOString(),
+  };
   let stripeStatus: string | undefined;
   const plan = await effectivePlan(row, async id => {
     stripeStatus = await verifySubscription(id);

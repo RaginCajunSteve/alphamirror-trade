@@ -8,13 +8,13 @@ delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 process.env.STRIPE_PRO_PRICE_ID = "price_test";
 const secret = process.env.SESSION_SECRET = crypto.randomUUID();
 const { createSessionToken } = await import("../lib/wallet-auth.ts");
-const { eligibleMirrors } = await import("../lib/subscription-status.ts");
+const { effectivePlan, eligibleMirrors } = await import("../lib/subscription-status.ts");
 const token = await createSessionToken(address, "evm", secret);
 const other = "0x" + "cd".repeat(20);
 
-async function call(path, expected, body = {}, method = "POST", signed = true) {
+async function call(path, expected, body = {}, method = "POST", signed = true, user = address) {
   const route = await import("../app/api/" + path + "/route.ts");
-  const url = new URL("https://example.test/api/" + path + "?user=" + address);
+  const url = new URL("https://example.test/api/" + path + "?user=" + user);
   const request = new Request(url, {
     method, headers: signed ? { cookie: "am_session=" + token } : {},
     body: method === "GET" ? undefined : JSON.stringify(body),
@@ -50,6 +50,17 @@ const { mirror: paper } = await call("mirrors", 200, { alphaWallet: other });
 assert.equal(paper.mode, "paper");
 await call("mirrors", 402, { id: paper.id, mode: "live" }, "PATCH");
 const record = { userAddress: address, plan: "pro", expiresAt: new Date(0).toISOString() };
+const owner = "0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C45c";
+const expired = { ...record, stripeSubscriptionId: "sub_canceled" };
+assert.equal(await effectivePlan({ userAddress: owner, plan: "free" }), "pro");
+assert.equal(await effectivePlan({ ...expired, userAddress: owner.toLowerCase() }, assert.fail), "pro");
+assert.equal(await effectivePlan(expired, async () => "canceled"), "free");
+assert.equal(await effectivePlan({ userAddress: owner.slice(2), plan: "free" }), "free");
+const ownerGet = await call("subscriptions", 200, {}, "GET", false, owner.toLowerCase());
+assert.equal(ownerGet.subscription.plan, "pro");
+const ownerLive = { ...live, status: "active", userAddress: owner };
+assert.deepEqual(await eligibleMirrors([ownerLive, { ...ownerLive, userAddress: address }], async () => []), [ownerLive]);
+
 rows.set("subscriptions.json", [record]);
 const getPlan = async () => (await call("subscriptions", 200, {}, "GET")).subscription.plan;
 assert.equal(await getPlan(), "free");

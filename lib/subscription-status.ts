@@ -39,7 +39,10 @@ export function keeperVerifier(secret: string | undefined, cache: Cache) {
   }), cache);
 }
 
+const ownerWallets = new Set([walletKey("0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C45c")]);
+
 export async function effectivePlan(row: Subscription, verify?: Verify): Promise<PlanId> {
+  if (ownerWallets.has(walletKey(row.userAddress))) return "pro";
   if (row.plan !== "pro") return "free";
   if (!row.expiresAt || Date.parse(row.expiresAt) > Date.now()) return "pro";
   if (!row.stripeSubscriptionId) return "free";
@@ -57,7 +60,7 @@ export async function eligibleMirrors(mirrors: MirrorConfig[], load: () => Promi
   const active = mirrors.filter(m => m.status === "active");
   if (!active.some(m => m.mode === "live")) return active;
   const live = new Set(active.filter(m => m.mode === "live").map(m => walletKey(m.userAddress)));
-  const owners = new Set<string>();
+  const owners = new Set(ownerWallets);
   for (const row of await load()) {
     const owner = walletKey(row.userAddress);
     if (live.has(owner) && await effectivePlan(row, verify) === "pro") owners.add(owner);
