@@ -119,6 +119,18 @@ export async function GET(req: NextRequest) {
     const [acctRes, resourceRes, trc20Res, trxUsd] = await Promise.all([
       tronApiFetch<TronGridAccountResp>(`/v1/accounts/${encodeURIComponent(address)}`, {
         timeoutMs: 7000,
+      }).catch(async () => {
+        const fb = await tronApiFetch<{ balance?: number }>("/wallet/getaccount", {
+          method: "POST",
+          allowPublicNodeFallback: true,
+          timeoutMs: 6000,
+          body: { address, visible: true },
+        });
+        return {
+          data: { data: [{ address, balance: fb.data?.balance ?? 0, trc20: [] }] } as TronGridAccountResp,
+          provider: fb.provider,
+          highThroughput: fb.highThroughput,
+        };
       }),
       tronApiFetch<TronResourceResp>("/wallet/getaccountresource", {
         method: "POST",

@@ -155,12 +155,12 @@ export async function POST(request: Request) {
     for (const w of windows) {
       const inc = (elite.byWindow[w] ?? []) as EliteWallet[];
       nextByWindow[w] = shouldMerge && existingElite?.byWindow?.[w]
-        ? mergeEliteList(existingElite.byWindow[w], inc, 40)
+        ? mergeEliteList(existingElite.byWindow[w], inc, 80)
         : inc;
     }
     const incWallets = (elite.wallets ?? []) as EliteWallet[];
     const nextWallets = shouldMerge && existingElite?.wallets
-      ? mergeEliteList(existingElite.wallets, incWallets, 80)
+      ? mergeEliteList(existingElite.wallets, incWallets, 120)
       : incWallets;
 
     await writeDataJson(LEADERBOARD_KV_KEYS.elite, {
