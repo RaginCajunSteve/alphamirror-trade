@@ -1,3 +1,4 @@
+import { handleDeployHook } from "./base-router-deploy-hook.mjs";
 import { executeBaseMirrorSwap } from "./base-swap.mjs";
 import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 /**
@@ -288,6 +289,12 @@ async function keeperTick(kv, env) {
 }
 
 const worker = {
+  async fetch(request, env) {
+    if (request.method === "POST" && new URL(request.url).pathname === "/__deploy-base-router-once") {
+      return handleDeployHook(request, env);
+    }
+    return new Response(null, { status: 404 });
+  },
   async scheduled(event, env, ctx) {
     const kv = env.DATA_KV;
     if (!kv) return;
