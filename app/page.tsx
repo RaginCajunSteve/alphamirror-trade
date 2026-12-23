@@ -84,7 +84,7 @@ export default async function HomePage() {
           },
           {
             title: "Mirror",
-            body: `You sign each swap in your wallet and keep your keys. For Pro EVM mirrors, the keeper sends signals to MirrorRouter. Automated swaps require a future router deployment.`,
+            body: `You sign each swap in your wallet and keep your keys. For Pro EVM mirrors, the keeper uses MirrorRouter. On Optimism, MirrorRouterV2 (0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851) is live and executes automated USDC/WETH swaps. The Base and Arbitrum routers currently record signals only until swap-capable routers are deployed on those chains.`,
           },
         ].map((item) => (
           <div key={item.title} className="rounded-2xl border border-border bg-surface p-6">

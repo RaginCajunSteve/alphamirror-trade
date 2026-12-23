@@ -13,6 +13,7 @@ import {
   WATCH_CHAINS,
 } from "./routers.mjs";
 import { stripRetiredCandidate, stripRetiredChains } from "../../lib/indexer/shared/retired-chains.mjs";
+import { isBurnAddress } from "../../lib/indexer/shared/burn-addresses.mjs";
 
 export {
   ALCHEMY_DISCOVERY_CHAINS,
@@ -23,7 +24,8 @@ export {
 };
 
 function isValidWallet(addr) {
-  return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr);
+  // Reject the zero address, burn addresses, and precompiles (mints/burns are not traders).
+  return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr) && !isBurnAddress(addr);
 }
 
 async function discoverFromRoutersEtherscan(env, perRouter = 40, skipChains = new Set()) {
@@ -142,6 +144,7 @@ export function mergeCandidates(...lists) {
   const map = new Map();
   for (const list of lists) {
     for (const row of list) {
+      if (!row || isBurnAddress(row.address)) continue;
       const key = isValidWallet(row.address) ? row.address.toLowerCase() : row.address;
       const prev = map.get(key);
       if (!prev) {

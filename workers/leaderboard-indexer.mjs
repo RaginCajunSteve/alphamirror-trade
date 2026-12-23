@@ -29,6 +29,7 @@ import {
   priceSolanaTransfers,
 } from "./indexer/solana-discover.mjs";
 import { isRetiredChain, stripRetiredCandidates } from "../lib/indexer/shared/retired-chains.mjs";
+import { stripBurnRows } from "../lib/indexer/shared/burn-addresses.mjs";
 import {
   BASE_RANK_BOOST,
   EXECUTION_CHAIN,
@@ -395,7 +396,7 @@ export async function runDiscoveryOnly(kv, env) {
     kvGet(kv, "mirrors.json", []),
     kvGet(kv, KV_CANDIDATES, []),
   ]);
-  const activePrevCandidates = stripRetiredCandidates(prevCandidates);
+  const activePrevCandidates = stripBurnRows(stripRetiredCandidates(prevCandidates));
 
   const local = env.INDEXER_LOCAL === "1" || env.INDEXER_LOCAL === "true";
   const perRouter = local ? 80 : 60;
@@ -408,10 +409,10 @@ export async function runDiscoveryOnly(kv, env) {
 
   const discovered = await discoverFromRouters(env, perRouter);
   const fromMirrors = candidatesFromMirrors(mirrors);
-  const candidates = sampleDiverseCandidates(
+  const candidates = stripBurnRows(sampleDiverseCandidates(
     mergeCandidates(activePrevCandidates, fromMirrors, discovered),
     local ? 500 : 400,
-  );
+  ));
 
   const baseCount = candidates.filter((c) => c.chains?.includes("base")).length;
   await kvPut(kv, KV_CANDIDATES, candidates);
@@ -485,7 +486,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
     kvGet(kv, "mirrors.json", []),
     kvGet(kv, KV_CANDIDATES, []),
   ]);
-  const activePrevCandidates = stripRetiredCandidates(prevCandidates);
+  const activePrevCandidates = stripBurnRows(stripRetiredCandidates(prevCandidates));
 
   // Pi17 can stay active in discovery mode without writing scores. When the
   // leaderboard is already stale, score the candidates already in KV instead of
@@ -517,6 +518,9 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
   ]);
 
   let candidates;
+  // Cached candidates/elite from earlier runs can still hold the zero or burn
+  // addresses; they are stripped before scoring and again before writing.
+  const previousEliteRaw = await kvGet(kv, KV_ELITE, null);
   if (scoreOnly) {
     const allowed = watchChains(env);
     const filtered = activePrevCandidates.filter((row) => {
@@ -527,7 +531,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
       `score-only mode — skipping discovery, ${filtered.length}/${activePrevCandidates.length} candidates ` +
         `(chains: ${allowed.join(",")}, baseIndexing=${baseIndexingAvailable(env)})`,
     );
-    candidates = sampleDiverseCandidates(filtered, limits.maxCandidates);
+    candidates = stripBurnRows(sampleDiverseCandidates(filtered, limits.maxCandidates));
   } else {
     const perRouter = limits.hunt ? 120 : limits.local ? 80 : 45;
     const discovered = await discoverFromRouters(env, perRouter);
@@ -541,14 +545,15 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
       .slice(0, seedCap);
     const expanded = await expandViaCounterparties(env, topSeeds, expandCap);
     const solanaDiscovered = await discoverSolanaWallets(env, limits.local ? 20 : 12);
-    candidates = sampleDiverseCandidates(
+    candidates = stripBurnRows(sampleDiverseCandidates(
       mergeCandidates(merged, expanded, solanaDiscovered),
       limits.maxCandidates,
-    );
+    ));
   }
 
-  const { scoredWallets, scored, skipped, paywallReason } =
+  const { scoredWallets: scoredWalletsRaw, scored, skipped, paywallReason } =
     await scoreCandidatesPool(candidates, env, limits, budget);
+  const scoredWallets = stripBurnRows(scoredWalletsRaw);
   if (paywallReason || budget.isTripped()) return null;
   const { byWindow, union } = buildEliteByWindow(scoredWallets);
 
@@ -598,15 +603,21 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
     indexerMode: modeLabel,
   };
 
-  const previousElite = await kvGet(kv, KV_ELITE, null);
+  const previousElite = previousEliteRaw ? {
+    ...previousEliteRaw,
+    wallets: stripBurnRows(previousEliteRaw.wallets),
+    byWindow: Object.fromEntries(
+      Object.entries(previousEliteRaw.byWindow ?? {}).map(([w, rows]) => [w, stripBurnRows(rows)]),
+    ),
+  } : previousEliteRaw;
   const mergedWindows = { "30d": [], "90d": [], "180d": [] };
   for (const window of WINDOWS) {
-    mergedWindows[window] = mergeNonEvmWallets(byWindow[window], previousElite?.byWindow?.[window]);
+    mergedWindows[window] = stripBurnRows(mergeNonEvmWallets(byWindow[window], previousElite?.byWindow?.[window]));
   }
   const elitePayload = {
     scoredAt: meta.scoredAt,
     byWindow: mergedWindows,
-    wallets: mergeNonEvmWallets(union, previousElite?.wallets),
+    wallets: stripBurnRows(mergeNonEvmWallets(union, previousElite?.wallets)),
   };
   meta.eliteCount = elitePayload.wallets.length;
   meta.eliteByWindow = {
