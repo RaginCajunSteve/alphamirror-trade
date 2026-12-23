@@ -19,6 +19,7 @@ import {
 import {
   alchemyReadyChains,
   alchemyTransfersAvailable,
+  priceEvmTransfers,
 } from "./indexer/alchemy-tokentx.mjs";
 import { ALCHEMY_PRIMARY_CHAINS, WATCH_CHAINS } from "./indexer/routers.mjs";
 import {
@@ -210,6 +211,7 @@ async function fetchWalletTransfers(env, address, chains, limits) {
     const { rows, source } = await getWalletTokenTransfers(env, chain, address, limits);
     if (rows.length) {
       console.log(`transfers ${chain} ${address.slice(0, 10)}: ${rows.length} via ${source}`);
+      await priceEvmTransfers(chain, rows, env);
     }
     transfers.push(...rows);
   }

@@ -53,3 +53,5 @@ jobs:
             console.log("elite", JSON.stringify(count(e.wallets||[], "chainsActive")));
             console.log("candidates", JSON.stringify(count(c, "chains")));
           '
+
+# Unichain discovery now follows transaction originators.
