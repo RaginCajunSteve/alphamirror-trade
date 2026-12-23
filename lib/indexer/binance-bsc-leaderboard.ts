@@ -13,6 +13,7 @@ export const BINANCE_BSC_LEADERBOARD_URL =
   "https://web3.binance.com/bapi/defi/v1/public/wallet-direct/market/leaderboard/query";
 export const BINANCE_BSC_SOURCE = "binance-web3-leaderboard";
 const KV_KEY = "binance-bsc-leaderboard:v1";
+const ALLOW_EDGE_REFRESH = false;
 const FRESH_MS = 30 * 60_000;
 const KV_TTL_SECONDS = 6 * 3600;
 const FETCH_TIMEOUT_MS = 4_000;
@@ -129,7 +130,9 @@ async function loadEntry(
       const stored = (await kv.get(KV_KEY, "json")) as CacheEntry | null;
       if (stored && Number.isFinite(stored.fetchedAt) && stored.periods && typeof stored.periods === "object") {
         memory = stored;
-        if (now - stored.fetchedAt < FRESH_MS) return stored;
+        // Served regardless of age: Binance Web3 refuses the Cloudflare edge (HTTP 403), so the
+        // GitHub Actions sync (.github/workflows/binance-web3-kv-sync.yml) keeps this entry fresh.
+        if (now - stored.fetchedAt < FRESH_MS || !ALLOW_EDGE_REFRESH) return stored;
         // Stale: serve it and refresh in the background when possible.
         const task = startRefresh().then(() => {});
         if (opts.waitUntil) {

@@ -31,29 +31,6 @@ export async function GET(request: NextRequest) {
       ? await withBinanceBscWallets(data, { kv: ctx.kv, waitUntil: ctx.waitUntil })
       : data;
 
-  // Temporary read-only probe: reports how the Binance Web3 endpoints answer from the Cloudflare edge.
-  if (request.nextUrl.searchParams.get("binanceProbe") === "1") {
-    const probe = async (url: string, init?: RequestInit) => {
-      const t0 = Date.now();
-      try {
-        const res = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
-        const text = await res.text();
-        return { status: res.status, ms: Date.now() - t0, body: text.slice(0, 160) };
-      } catch (e) {
-        return { error: e instanceof Error ? `${e.name}: ${e.message}` : String(e), ms: Date.now() - t0 };
-      }
-    };
-    const lb = "https://web3.binance.com/bapi/defi/v1/public/wallet-direct/market/leaderboard/query?chainId=56&period=30d&tag=ALL&sortBy=0&orderBy=0&pageNo=0&pageSize=20";
-    return NextResponse.json({
-      colo: request.headers.get("cf-ray"),
-      leaderboardDefault: await probe(lb),
-      leaderboardWithHeaders: await probe(lb, { headers: { "Accept-Encoding": "identity", "User-Agent": "alphamirror-binance-web3/1.0", Accept: "application/json" } }),
-      leaderboardViaWww: await probe(lb.replace("https://web3.binance.com", "https://www.binance.com")),
-      positionsViaWww: await probe("https://www.binance.com/bapi/defi/v3/public/wallet-direct/buw/wallet/address/pnl/active-position-list/ai?chainId=56&address=0xcaae4805b6ccccfad73fa0a118980b30bc4bbe39&offset=0", { headers: { clienttype: "web", clientversion: "1.2.0" } }),
-      positions: await probe("https://web3.binance.com/bapi/defi/v3/public/wallet-direct/buw/wallet/address/pnl/active-position-list/ai?chainId=56&address=0xcaae4805b6ccccfad73fa0a118980b30bc4bbe39&offset=0", { headers: { clienttype: "web", clientversion: "1.2.0", "User-Agent": "binance-web3/1.4 (Skill)" } }),
-    }, { headers: { "Cache-Control": "no-store" } });
-  }
-
   const payload = chainFilter
     ? { ...merged, wallets: merged.wallets.filter((w) => w.chainsActive.includes(chainFilter)) }
     : merged;

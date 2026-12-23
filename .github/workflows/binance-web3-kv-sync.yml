@@ -1,0 +1,33 @@
+name: Sync Binance Web3 data to KV
+
+# Binance Web3 refuses requests from the Cloudflare Workers edge (HTTP 403), so this job fetches
+# the public Binance Web3 leaderboard and wallet holdings from a GitHub runner and stores them in
+# DATA_KV, where the site reads them. Read-only public data; no Binance keys.
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/binance-web3-kv-sync.mjs'
+      - '.github/workflows/binance-web3-kv-sync.yml'
+
+concurrency:
+  group: binance-web3-kv-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: node scripts/binance-web3-kv-sync.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

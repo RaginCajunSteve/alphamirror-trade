@@ -83,6 +83,7 @@ export async function getBinanceHoldings(
   chains: Chain[],
   ctx: { kv?: KvBinding | null; fetchImpl?: typeof fetch; now?: number } = {},
 ): Promise<BinanceHoldingsResult | null> {
+  let staleOuter: BinanceHoldingsResult | null = null;
   try {
     const chain = pickBinanceChain(address, chains);
     if (!chain) return null;
@@ -105,6 +106,16 @@ export async function getBinanceHoldings(
       }
     }
 
+    let stale: BinanceHoldingsResult | null = null;
+    if (ctx.kv) {
+      try {
+        const stored = (await ctx.kv.get(key, "json")) as { at: number; data: BinanceHoldingsResult } | null;
+        if (stored && Array.isArray(stored.data?.holdings)) stale = stored.data;
+        staleOuter = stale;
+      } catch {
+        // ignore
+      }
+    }
     const qs = new URLSearchParams({ chainId, address: norm, offset: "0" });
     const res = await (ctx.fetchImpl ?? fetch)(`${BINANCE_POSITIONS_URL}?${qs}`, {
       headers: {
@@ -116,9 +127,9 @@ export async function getBinanceHoldings(
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return stale;
     const body = (await res.json()) as { code?: string; data?: { list?: unknown } };
-    if (body?.code !== "000000") return null;
+    if (body?.code !== "000000") return stale;
     const all = mapHoldings(body.data?.list);
     const data: BinanceHoldingsResult = {
       chain,
@@ -140,6 +151,6 @@ export async function getBinanceHoldings(
     }
     return data;
   } catch {
-    return null;
+    return staleOuter;
   }
 }
