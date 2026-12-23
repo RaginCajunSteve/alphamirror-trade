@@ -2,6 +2,7 @@ import { rpcUrlsFor } from "./rpc-client.mjs";
 import { markAlchemyChainDisabled } from "../../lib/indexer/shared/rpc-endpoints.mjs";
 import {
   alchemyGetAssetTransfers,
+  fillMissingBlockTimestamps,
   alchemyPaginateAssetTransfers,
   alchemyTransfersBaseUrl,
   mergeAlchemyTransfers,
@@ -63,6 +64,7 @@ export async function alchemyReadyChains(env, chains) {
 
 export async function alchemyAssetTransfers(baseUrl, params) {
   const result = await alchemyGetAssetTransfers(baseUrl, params);
+  await fillMissingBlockTimestamps(baseUrl, result.transfers);
   return result.transfers;
 }
 
