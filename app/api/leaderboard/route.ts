@@ -4,6 +4,7 @@ import { getCachedLeaderboard } from "@/lib/indexer/leaderboard-cache";
 import { getDataContext } from "@/lib/data-adapter";
 import { WATCH_CHAINS } from "@/lib/network-config";
 import { isRetiredChain } from "@/lib/retired-chains";
+import { isBurnAddress } from "@/lib/indexer/shared/burn-addresses.mjs";
 import type { Chain, Window } from "@/lib/types";
 import { withBinanceBscWallets } from "@/lib/indexer/binance-bsc-leaderboard";
 
@@ -41,7 +42,12 @@ export async function GET(request: NextRequest) {
       ? { ...merged, wallets: merged.wallets.filter((w) => w.chainsActive.includes(chainFilter)) }
       : merged;
 
-  return NextResponse.json(payload, {
+  const safePayload = {
+    ...payload,
+    wallets: payload.wallets.filter((w) => !isBurnAddress(w.address)),
+  };
+
+  return NextResponse.json(safePayload, {
     headers: {
       "x-leaderboard-cache": status,
       "Cache-Control": bypass

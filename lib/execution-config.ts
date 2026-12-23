@@ -50,6 +50,8 @@ const ROUTER_BY_ENV_KEY: Record<string, `0x${string}` | undefined> = {
     .NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM as `0x${string}` | undefined,
   NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2: process.env
     .NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2 as `0x${string}` | undefined,
+  NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2: process.env
+    .NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2 as `0x${string}` | undefined,
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -72,6 +74,22 @@ export function getOptimismMirrorRouterV2Address(): `0x${string}` | undefined {
   return usableRouterAddress(ROUTER_BY_ENV_KEY.NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2);
 }
 
+/**
+ * Base MirrorRouter currently deployed at NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS.
+ * 3,084-byte event-only contract: no swap function, no supportsSwapExecution().
+ */
+export const BASE_EVENT_ONLY_ROUTER = "0x1e282104732827dcf63bfc958a778f5116330fcc";
+
+/**
+ * Swap-capable Base router, set only once one is deployed and configured.
+ * The legacy event-only address is never treated as swap-capable.
+ */
+export function getBaseMirrorRouterV2Address(): `0x${string}` | undefined {
+  const v2 = usableRouterAddress(ROUTER_BY_ENV_KEY.NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2);
+  if (!v2 || v2.toLowerCase() === BASE_EVENT_ONLY_ROUTER) return undefined;
+  return v2;
+}
+
 export type MirrorRouterCapability = "event-only" | "swap-v2" | "base-swap" | "none";
 
 export function getMirrorRouterCapability(chainKey: Chain): MirrorRouterCapability {
@@ -80,7 +98,11 @@ export function getMirrorRouterCapability(chainKey: Chain): MirrorRouterCapabili
     if (getLegacyOptimismRouterAddress()) return "event-only";
     return "none";
   }
-  if (chainKey === "base" && getMirrorRouterAddressForChain("base")) return "base-swap";
+  if (chainKey === "base") {
+    if (getBaseMirrorRouterV2Address()) return "base-swap";
+    if (getMirrorRouterAddressForChain("base")) return "event-only";
+    return "none";
+  }
   if (getMirrorRouterAddressForChain(chainKey)) return "event-only";
   return "none";
 }
@@ -101,6 +123,9 @@ export function getMirrorRouterAddressForChain(
   if (!cfg) return undefined;
   if (chainKey === "optimism") {
     return getOptimismMirrorRouterV2Address() ?? getLegacyOptimismRouterAddress();
+  }
+  if (chainKey === "base") {
+    return getBaseMirrorRouterV2Address() ?? usableRouterAddress(ROUTER_BY_ENV_KEY[cfg.routerEnvKey]);
   }
   return usableRouterAddress(ROUTER_BY_ENV_KEY[cfg.routerEnvKey]);
 }

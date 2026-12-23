@@ -30,9 +30,9 @@ import {
 function liveMirrorSetupCopy(): string {
   const op = getMirrorRouterCapability("optimism");
   if (op === "swap-v2") {
-    return "On Optimism, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. An on-chain price floor rejects fills more than 1% below the reference price, and the keeper minimum can only tighten that floor. Per-trade caps, daily caps, and deadline are also enforced. Base uses its own swap-capable router. Arbitrum still records signals only. Network gas applies. No platform fee is charged.";
+    return "On Optimism, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. An on-chain price floor rejects fills more than 1% below the reference price, and the keeper minimum can only tighten that floor. Per-trade caps, daily caps, and deadline are also enforced. The Base and Arbitrum routers currently record signals only until swap-capable routers are deployed on those chains. Network gas applies. No platform fee is charged.";
   }
-  return "On Optimism and Arbitrum, the current MirrorRouter only records signals and cannot spend USDC or execute swaps. Base can execute swaps when its swap-capable router is deployed. Setup may still request a USDC approval. Network gas applies. No platform fee is charged.";
+  return "On Optimism and Arbitrum, the current MirrorRouter only records signals and cannot spend USDC or execute swaps. The Base router currently records signals only until a swap-capable router is deployed there. Setup may still request a USDC approval. Network gas applies. No platform fee is charged.";
 }
 import { liveExecutionNetworksLabel } from "@/lib/network-config";
 import type { ExecutionChainConfig } from "@/lib/execution-config";

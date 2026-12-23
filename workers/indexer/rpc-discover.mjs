@@ -3,6 +3,7 @@ import { fetchLogsChunked, LOG_CHUNK_BUDGET_SIZE } from "./chunked-logs.mjs";
 import { DISCOVERY_ROUTERS, RPC_PRIMARY_CHAINS } from "./routers.mjs";
 import { verifiedDiscoveryRouters } from "./router-code.mjs";
 import { getRpcClient } from "./rpc-client.mjs";
+import { isBurnAddress } from "../../lib/indexer/shared/burn-addresses.mjs";
 
 const transferEvent = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
@@ -38,7 +39,8 @@ function discoveryMaxChunks(chain, env = {}) {
 }
 
 function isValidWallet(addr) {
-  return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr);
+  // Reject the zero address, burn addresses, and precompiles (mints/burns are not traders).
+  return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr) && !isBurnAddress(addr);
 }
 
 async function blockTimestamp(client, blockNumber, cache) {

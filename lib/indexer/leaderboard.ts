@@ -4,6 +4,7 @@ import type { Chain, EliteWallet, WalletScore, Window } from "@/lib/types";
 import { EVM_ADDRESS_RE, isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { normalizeCurveUnits, normalizeScoreStats } from "@/lib/scoring";
 import { isRetiredChain, stripRetiredChainsFromWallet, stripRetiredChainsFromWallets } from "@/lib/retired-chains";
+import { isBurnAddress } from "./shared/burn-addresses.mjs";
 import { WATCH_CHAINS } from "@/lib/network-config";
 import { LEADERBOARD_KV_KEYS, MIN_CLOSED_TRADES } from "./constants";
 import { enrichWallet, type WalletEnrichment } from "./enrich";
@@ -91,6 +92,8 @@ export function sanitizeEliteWallets(wallets: EliteWallet[], window: Window): El
   for (const raw of wallets) {
     const wallet = stripRetiredChainsFromWallet(raw);
     if (!wallet || typeof wallet.address !== "string") continue;
+    // Zero / burn / precompile addresses are mints and burns, not traders.
+    if (isBurnAddress(wallet.address)) continue;
     const isBoundedChain = wallet.chainsActive?.includes("xrpl") || wallet.chainsActive?.includes("tron") || isXrplAddress(wallet.address) || isTronAddress(wallet.address);
     const s30 = sanitizeScore(wallet.scores["30d"], isBoundedChain);
     const s90 = sanitizeScore(wallet.scores["90d"], isBoundedChain);
@@ -172,6 +175,7 @@ async function loadEvmDiscoveryWallets(
           (c) =>
             typeof c?.address === "string" &&
             EVM_ADDRESS_RE.test(c.address) &&
+            !isBurnAddress(c.address) &&
             Array.isArray(c.chains) &&
             c.chains.includes(targetChain) &&
             !c.chains.every((chain) => isRetiredChain(chain)) &&
@@ -204,6 +208,7 @@ async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWa
         (EVM_ADDRESS_RE.test(c.address) ? c.address.toLowerCase() : c.address) === norm,
     );
     if (!row || !Array.isArray(row.chains) || row.chains.length === 0) return undefined;
+    if (isBurnAddress(row.address)) return undefined;
     const supportedChains = row.chains.filter(
       (chain) => !isRetiredChain(chain) && WATCH_CHAINS.includes(chain as Chain),
     );
@@ -342,6 +347,7 @@ export async function getWalletBasicFromIndexer(
   address: string,
 ): Promise<EliteWallet | undefined> {
   const stored = await getStoredEliteWallet(address);
+  if (isBurnAddress(address)) return undefined;
   if (stored) return stripRetiredChainsFromWallet(normalizeWalletStats(stored)) ?? undefined;
   const discovered = await lookupDiscoveredCandidateWallet(address);
   const fallback = discovered ?? getSeedWallet(address);
@@ -374,6 +380,7 @@ export async function getWalletFromIndexer(
 export async function getWalletPageData(
   address: string,
 ): Promise<WalletPageResult | undefined> {
+  if (isBurnAddress(address)) return undefined;
   const [stored, meta, dataCtx] = await Promise.all([
     getStoredEliteWallet(address),
     getLeaderboardMeta(),

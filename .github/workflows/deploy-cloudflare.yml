@@ -54,6 +54,7 @@ jobs:
       - run: node --experimental-strip-types --test tests/status-stale.test.mjs
       - run: node --experimental-strip-types --test tests/client-signed-optimism.test.mjs
       - run: node --experimental-strip-types --test tests/base-swap.test.mjs
+      - run: node --experimental-strip-types --test tests/e2e-audit-fixes-ui.test.mjs
       - run: node --experimental-strip-types --test tests/mirror-router-v2.test.mjs
 
   deploy-main-app:

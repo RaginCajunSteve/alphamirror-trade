@@ -29,7 +29,7 @@ function buildSteps() {
     },
     {
       title: "The keeper records signals (Pro EVM)",
-      body: `The keeper watches wallets on ${watch}. Paper mode simulates trades. Live mode uses the configured MirrorRouter on ${live}. On Optimism, the event-only router stays in use until MirrorRouterV2 is deployed and its address is configured.`,
+      body: `The keeper watches wallets on ${watch}. Paper mode simulates trades. Live mode uses the configured MirrorRouter on ${live}. On Optimism, MirrorRouterV2 (0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851) is live and executes automated USDC/WETH swaps. The Base and Arbitrum routers currently record signals only until swap-capable routers are deployed on those chains.`,
     },
     {
       title: "Client-signed mirrors (Solana, TRON, XRPL, Ethereum, Avalanche, BSC, Optimism)",

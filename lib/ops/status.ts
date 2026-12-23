@@ -79,13 +79,17 @@ export async function getDetailedPublicStatus(): Promise<HonestPublicStatus> {
 
   const degradedReasons: string[] = [];
 
-  const scoredAt = evmScoredAt(meta);
+  // Freshness keeps the conservative EVM timestamp (a later non-EVM merge must not
+  // make stale EVM scores look fresh). The displayed timestamp matches the
+  // scoredAt that /api/leaderboard reports, so /status no longer lags behind it.
+  const evmScored = evmScoredAt(meta);
+  const scoredAt = meta?.scoredAt ?? evmScored;
   let indexerFresh = true;
-  if (!scoredAt) {
+  if (!evmScored) {
     indexerFresh = false;
     degradedReasons.push("Leaderboard indexer has no recorded EVM score timestamp");
   } else {
-    const ageMs = Date.now() - Date.parse(scoredAt);
+    const ageMs = Date.now() - Date.parse(evmScored);
     if (Number.isFinite(ageMs) && ageMs > INDEXER_STALE_MS) {
       indexerFresh = false;
       degradedReasons.push(`EVM leaderboard scores are stale (${Math.round(ageMs / 3_600_000)}h old)`);

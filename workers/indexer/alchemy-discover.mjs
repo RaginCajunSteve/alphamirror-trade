@@ -6,9 +6,11 @@ import {
 } from "./alchemy-tokentx.mjs";
 import { DISCOVERY_LOOKBACK_SEC, DISCOVERY_ROUTERS } from "./routers.mjs";
 import { verifiedDiscoveryRouters } from "./router-code.mjs";
+import { isBurnAddress } from "../../lib/indexer/shared/burn-addresses.mjs";
 
 function isValidWallet(addr) {
-  return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr);
+  // Reject the zero address, burn addresses, and precompiles (mints/burns are not traders).
+  return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr) && !isBurnAddress(addr);
 }
 
 function transferTimestamp(row) {

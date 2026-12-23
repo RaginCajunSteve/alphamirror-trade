@@ -45,7 +45,26 @@ export function executionRouterAddress(chainKey, env) {
   if (chainKey === "optimism") {
     return optimismMirrorRouterV2Address(env) ?? usableRouterAddress(env[meta.routerVar]);
   }
+  if (chainKey === "base") {
+    return baseMirrorRouterV2Address(env) ?? usableRouterAddress(env[meta.routerVar]);
+  }
   return usableRouterAddress(env[meta.routerVar]);
+}
+
+/** Base MirrorRouter deployed at NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS: event-only (3,084 bytes). */
+export const BASE_EVENT_ONLY_ROUTER = "0x1e282104732827dcf63bfc958a778f5116330fcc";
+
+export function baseMirrorRouterV2Address(env) {
+  const v2 = usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2);
+  if (!v2 || v2.toLowerCase() === BASE_EVENT_ONLY_ROUTER) return undefined;
+  return v2;
+}
+
+/** "base-swap" only when a swap-capable Base router is configured; the legacy Base router is event-only. */
+export function baseRouterCapability(env) {
+  if (baseMirrorRouterV2Address(env)) return "base-swap";
+  if (usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS)) return "event-only";
+  return "none";
 }
 
 export function optimismRouterCapability(env) {

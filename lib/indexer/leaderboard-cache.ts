@@ -1,5 +1,6 @@
 import type { KvBinding } from "../data-adapter";
 import { stripRetiredWallets } from "./shared/retired-chains.mjs";
+import { stripBurnRows } from "./shared/burn-addresses.mjs";
 import type { Window } from "../types";
 import type { LeaderboardResponse } from "./leaderboard";
 
@@ -18,7 +19,7 @@ type Options = {
 type Entry = { cachedAt: number; data: LeaderboardResponse };
 
 function withoutRetiredChains(data: LeaderboardResponse): LeaderboardResponse {
-  return { ...data, wallets: stripRetiredWallets(data.wallets) };
+  return { ...data, wallets: stripBurnRows(stripRetiredWallets(data.wallets)) };
 }
 
 function validEntry(value: unknown, window: Window): value is Entry {
