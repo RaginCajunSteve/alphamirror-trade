@@ -19,9 +19,27 @@ import {
   webhookEventIds,
 } from "@/lib/alchemy-webhook";
 import { LEADERBOARD_KV_KEYS } from "@/lib/indexer/constants";
+import { buildWebhookQueueEntries } from "@/lib/mirror-queue-dedupe.mjs";
+
+const QUEUE_LIMIT = 100;
 
 const DEDUPE_PREFIX = "alchemy-webhook:";
 const DEDUPE_TTL = 7 * 24 * 3600;
+
+type MirrorRow = {
+  alphaWallet?: string;
+  status?: string;
+  allowedChains?: string[];
+};
+
+type QueueRow = {
+  chain?: string;
+  alphaWallet?: string;
+  alphaTxHash?: string;
+  txHash?: string;
+  txHashes?: string[];
+  [key: string]: unknown;
+};
 
 type CandidateRow = {
   address?: string;
@@ -150,8 +168,42 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Enqueue alpha trades for active mirrors. Runs even for event-level duplicates so a
+  // delivery that was deduped before this feature existed still gets queued once; the
+  // tx-hash check against mirror-queue.json and mirror-executions.json prevents doubles.
+  let queued = 0;
+  let queueSkippedDuplicate = 0;
+  if (kv && chain) {
+    const activity = payload.event?.activity ?? [];
+    const mirrors = ((await kv.get("mirrors.json", "json")) as MirrorRow[] | null) ?? [];
+    const hasCandidate = mirrors.some(
+      (m) =>
+        m?.status === "active" &&
+        activity.some((row) => String(row.fromAddress ?? "").toLowerCase() === String(m.alphaWallet ?? "").toLowerCase()),
+    );
+    if (hasCandidate) {
+      const queue = ((await kv.get("mirror-queue.json", "json")) as QueueRow[] | null) ?? [];
+      const executions = ((await kv.get("mirror-executions.json", "json")) as QueueRow[] | null) ?? [];
+      const entries = buildWebhookQueueEntries({ activity, chain, mirrors, queue, executions }) as QueueRow[];
+      const outgoing = new Set(
+        activity
+          .filter((row) => row.hash && mirrors.some(
+            (m) => m?.status === "active" && String(m.alphaWallet ?? "").toLowerCase() === String(row.fromAddress ?? "").toLowerCase(),
+          ))
+          .map((row) => String(row.hash).toLowerCase()),
+      );
+      queueSkippedDuplicate = Math.max(0, outgoing.size - entries.length);
+      if (entries.length) {
+        await kv.put("mirror-queue.json", JSON.stringify([...queue, ...entries].slice(-QUEUE_LIMIT)));
+        queued = entries.length;
+      }
+    }
+  }
+
   return NextResponse.json({
     ok: true,
+    queued,
+    queueSkippedDuplicate,
     duplicate,
     ingested: duplicate ? 0 : (payload.event?.activity?.length ?? 0),
     refreshed,

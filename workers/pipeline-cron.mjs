@@ -1,5 +1,13 @@
 import { executeBaseMirrorSwap } from "./base-swap.mjs";
 import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
+import { entryHashes, knownTradeKeys, pruneWatcherEntry, tradeKey } from "../lib/mirror-queue-dedupe.mjs";
+import {
+  assetKey,
+  fetchPaperPrices,
+  markPaperExecutions,
+  paperAssetFor,
+  paperEntryFields,
+} from "./paper-pnl.mjs";
 /**
  * Cloudflare Cron Worker — watcher tick + keeper execution.
  * Deploy: npx wrangler deploy -c wrangler.keeper.jsonc
@@ -193,7 +201,12 @@ async function watcherTick(kv, env) {
         }
       }
 
-      queue.push(entry);
+      // Skip trades the Alchemy webhook (or an earlier tick) already queued or executed.
+      const known = knownTradeKeys(queue, await kvGet(kv, "mirror-executions.json", []));
+      const fresh = pruneWatcherEntry(entry, known);
+      if (!fresh) continue;
+
+      queue.push(fresh);
       queued++;
     }
   }
@@ -201,12 +214,6 @@ async function watcherTick(kv, env) {
   await kvPut(kv, "watcher-state.json", state);
   await kvPut(kv, "mirror-queue.json", queue.slice(-100));
   return queued;
-}
-
-function simulatePnl(tradeUsd) {
-  const win = Math.random() < 0.68;
-  const move = win ? 0.04 + Math.random() * 0.12 : -(0.02 + Math.random() * 0.06);
-  return tradeUsd * move;
 }
 
 async function keeperTick(kv, env) {
@@ -225,6 +232,21 @@ async function keeperTick(kv, env) {
   const queue = await kvGet(kv, "mirror-queue.json", []);
   const pk = env.MIRROR_KEEPER_PRIVATE_KEY;
 
+  // Prefetch real prices for paper fills (one batched lookup per tick).
+  const paperAssets = [];
+  for (const entry of pending) {
+    const a = String(entry.alphaWallet ?? "").toLowerCase();
+    for (const m of mirrors) {
+      if (m.status === "active" && m.mode === "paper" && String(m.alphaWallet).toLowerCase() === a &&
+          (m.allowedChains ?? []).includes(entry.chain)) {
+        paperAssets.push(paperAssetFor(entry, entry.chain));
+      }
+    }
+  }
+  const paperPrices = paperAssets.length
+    ? await fetchPaperPrices(paperAssets, env.ALCHEMY_API_KEY)
+    : new Map();
+
   let processed = 0;
   for (const entry of pending) {
     const alpha = entry.alphaWallet.toLowerCase();
@@ -237,7 +259,14 @@ async function keeperTick(kv, env) {
     if (matches.length === 0) continue;
 
     let queueStatus = "simulated";
+    const hashes = entryHashes(entry);
     for (const mirror of matches) {
+      // Same alpha tx already executed for this mirror (webhook + poll race): do not execute twice.
+      if (hashes.length && executions.some((ex) =>
+        ex.mirrorId === mirror.id &&
+        entryHashes(ex).some((h) => hashes.some((x) => tradeKey(ex.chain, ex.alphaWallet, h) === tradeKey(entry.chain, alpha, x))))) {
+        continue;
+      }
       const tradeUsd = Math.min(
         mirror.perTradeCapUsd,
         mirror.perTradeCapUsd * (mirror.userRatioPct / 100) * entry.newTransfers,
@@ -254,11 +283,23 @@ async function keeperTick(kv, env) {
         mode: mirror.mode,
         queueId: entry.id,
         tradeUsd: Math.round(tradeUsd * 100) / 100,
-        pnlUsd: execClients ? 0 : Math.round(simulatePnl(tradeUsd) * 100) / 100,
+        pnlUsd: 0,
         platformFeeUsd: 0,
         timestamp: new Date().toISOString(),
         status: live && !supported ? "pending_chain" : "simulated",
       };
+      if (entry.alphaTxHash) exec.alphaTxHash = entry.alphaTxHash;
+      if (Array.isArray(entry.txHashes) && entry.txHashes.length) exec.txHashes = entry.txHashes;
+      if (entry.tokenAddress) exec.tokenAddress = entry.tokenAddress;
+      if (entry.tokenSymbol) exec.tokenSymbol = entry.tokenSymbol;
+      if (!execClients && !live) {
+        const asset = paperAssetFor(entry, entry.chain);
+        Object.assign(exec, paperEntryFields({
+          tradeUsd: exec.tradeUsd,
+          asset,
+          priceUsd: paperPrices.get(assetKey(asset)) ?? null,
+        }));
+      }
 
       if (execClients) {
         try {
@@ -287,6 +328,18 @@ async function keeperTick(kv, env) {
   return processed;
 }
 
+async function markOpenPaperTrades(kv, env) {
+  const executions = await kvGet(kv, "mirror-executions.json", []);
+  const before = JSON.stringify(executions);
+  const changed = await markPaperExecutions(executions, env);
+  if (changed && JSON.stringify(executions) !== before) {
+    await kvPut(kv, "mirror-executions.json", executions);
+  }
+  return changed;
+}
+
+export { watcherTick, keeperTick, markOpenPaperTrades };
+
 const worker = {
   async scheduled(event, env, ctx) {
     const kv = env.DATA_KV;
@@ -295,8 +348,9 @@ const worker = {
       (async () => {
         const queued = await watcherTick(kv, env);
         const processed = await keeperTick(kv, env);
+        const marked = await markOpenPaperTrades(kv, env);
         const scan = etherscanApiKey(env) ? "etherscan+rpc" : "rpc";
-        console.log(`pipeline queued=${queued} processed=${processed} watch=${scan}`);
+        console.log(`pipeline queued=${queued} processed=${processed} marked=${marked} watch=${scan}`);
       })(),
     );
   },
