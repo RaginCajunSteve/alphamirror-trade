@@ -1,8 +1,8 @@
+import { getAuthenticatedSession, matchesSession } from "@/lib/wallet-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { plans } from "@/lib/pricing";
-import { stripeConfigured } from "@/lib/stripe";
-import { getSubscription, recordRevenueDelta, setSubscription } from "@/lib/storage";
-import type { PlanId } from "@/lib/types";
+import { getStripe } from "@/lib/stripe";
+import { getSubscription, setSubscription } from "@/lib/storage";
 
 export async function GET(request: NextRequest) {
   const user = request.nextUrl.searchParams.get("user");
@@ -14,35 +14,28 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const wallet = await getAuthenticatedSession(request);
+  if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json();
-  const { userAddress, plan } = body as { userAddress?: string; plan?: PlanId };
-
-  if (!userAddress || !plan) {
-    return NextResponse.json({ error: "Missing userAddress or plan" }, { status: 400 });
+  if (body?.userAddress !== undefined && !matchesSession(wallet, body.userAddress)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  if (plan !== "free" && plan !== "pro") {
+  if (body?.plan === "pro") {
+    return NextResponse.json({ error: "Use Stripe checkout for Pro" }, { status: 403 });
+  }
+  if (body?.plan !== "free") {
     return NextResponse.json({ error: "Invalid plan" }, { status: 400 });
   }
-
-  if (plan === "pro" && stripeConfigured()) {
-    return NextResponse.json(
-      { error: "Use Stripe checkout for Pro when Stripe is configured." },
-      { status: 400 },
-    );
+  const { stripeSubscriptionId } = await getSubscription(wallet.sub);
+  if (stripeSubscriptionId) {
+    try {
+      const stripe = getStripe();
+      if (!stripe) throw new Error("Stripe unavailable");
+      await stripe.subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: true });
+    } catch {
+      return NextResponse.json({ error: "Could not schedule cancellation" }, { status: 502 });
+    }
   }
-
-  const prev = await getSubscription(userAddress);
-  const subscription = await setSubscription(userAddress, plan);
-
-  if (plan === "pro" && prev.plan !== "pro") {
-    await recordRevenueDelta(0, plans.pro.priceUsdMonthly);
-  }
-
-  return NextResponse.json({
-    subscription,
-    message:
-      plan === "pro"
-        ? "Pro activated (dev checkout — wire Stripe for production billing)."
-        : "Downgraded to Free.",
-  });
+  const subscription = await setSubscription(wallet.sub, "free");
+  return NextResponse.json({ subscription, message: "Downgraded to Free." });
 }

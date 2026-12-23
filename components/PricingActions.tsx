@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAccount } from "wagmi";
+import { WalletGate } from "@/components/WalletGate";
+import { walletFetch } from "@/lib/wallet-auth-client";
 import { BILLING_EMAIL } from "@/lib/billing";
 import type { PlanId, Subscription } from "@/lib/types";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
@@ -43,6 +45,13 @@ export function PricingCheckoutNotice() {
 /** Interactive subscribe / switch controls for one plan card. */
 export function PricingPlanAction({ plan }: { plan: PlanId }) {
   const { address, isConnected } = useAccount();
+  if (!isConnected || !address) {
+    return <p className="mt-6 text-center text-sm text-muted">Connect wallet to subscribe</p>;
+  }
+  return <WalletGate address={address}><PlanButton address={address} plan={plan} /></WalletGate>;
+}
+
+function PlanButton({ address, plan }: { address: string; plan: PlanId }) {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [message, setMessage] = useState<string | null>(null);
@@ -50,23 +59,31 @@ export function PricingPlanAction({ plan }: { plan: PlanId }) {
   const onTurnstileToken = useCallback((token: string | null) => setTurnstileToken(token), []);
 
   useEffect(() => {
-    if (!address) return;
-    fetch(`/api/subscriptions?user=${address}`)
+    const refresh = () => walletFetch(`/api/subscriptions?user=${address}`)
       .then((r) => r.json())
       .then((d) => setSubscription(d.subscription));
+    refresh();
+    window.addEventListener("subscription-changed", refresh);
+    return () => window.removeEventListener("subscription-changed", refresh);
   }, [address]);
 
-  async function checkout(target: PlanId) {
-    if (!address) return;
+  async function checkout(target: PlanId | "portal") {
     setStatus("loading");
     setMessage(null);
 
     try {
+      if (target === "portal") {
+        const res = await walletFetch("/api/stripe/portal", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok || !data.url) throw new Error(data.error ?? "Cannot open billing portal");
+        window.location.href = data.url;
+        return;
+      }
       if (target === "pro") {
         if (turnstileEnabled && !turnstileToken) {
           throw new Error("Complete the security check before checkout.");
         }
-        const stripeRes = await fetch("/api/stripe/checkout", {
+        const stripeRes = await walletFetch("/api/stripe/checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ userAddress: address, turnstileToken }),
@@ -76,12 +93,10 @@ export function PricingPlanAction({ plan }: { plan: PlanId }) {
           window.location.href = stripeData.url;
           return;
         }
-        if (stripeRes.status !== 503) {
-          throw new Error(stripeData.error ?? "Stripe checkout failed");
-        }
+        throw new Error(stripeData.error ?? "Stripe checkout failed");
       }
 
-      const res = await fetch("/api/subscriptions", {
+      const res = await walletFetch("/api/subscriptions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userAddress: address, plan: target }),
@@ -90,10 +105,8 @@ export function PricingPlanAction({ plan }: { plan: PlanId }) {
       if (!res.ok) throw new Error(data.error ?? "Checkout failed");
       setSubscription(data.subscription);
       setStatus("done");
-      setMessage(
-        data.message ??
-          (target === "pro" ? "Pro activated (dev mode)." : "Downgraded to Free."),
-      );
+      setMessage(data.message ?? "Downgraded to Free.");
+      window.dispatchEvent(new Event("subscription-changed"));
     } catch (err) {
       setStatus("error");
       setMessage(err instanceof Error ? err.message : "Checkout failed");
@@ -104,10 +117,15 @@ export function PricingPlanAction({ plan }: { plan: PlanId }) {
 
   return (
     <>
-      {plan === "pro" && isConnected && turnstileEnabled && !active && (
+      {plan === "pro" && turnstileEnabled && !active && (
         <TurnstileWidget onToken={onTurnstileToken} action="checkout" className="mt-4" />
       )}
-      {isConnected ? (
+      {active && plan === "pro" && subscription?.stripeCustomerId ? (
+        <button className="mt-6 w-full rounded-xl border border-border py-2.5 text-sm"
+          disabled={status === "loading"} onClick={() => checkout("portal")}>
+          Manage billing
+        </button>
+      ) : (
         <button
           onClick={() => checkout(plan)}
           disabled={
@@ -127,8 +145,6 @@ export function PricingPlanAction({ plan }: { plan: PlanId }) {
                   : "Subscribe with Stripe"
               : "Switch to Free"}
         </button>
-      ) : (
-        <p className="mt-6 text-center text-sm text-muted">Connect wallet to subscribe</p>
       )}
       {message && (
         <p

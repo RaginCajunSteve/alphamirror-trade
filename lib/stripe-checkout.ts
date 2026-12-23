@@ -11,7 +11,7 @@ export function checkoutSessionParams(opts: {
   successUrl: string;
   cancelUrl: string;
 }): Stripe.Checkout.SessionCreateParams {
-  const wallet = opts.userAddress.toLowerCase();
+  const wallet = /^0x/i.test(opts.userAddress) ? opts.userAddress.toLowerCase() : opts.userAddress;
 
   return {
     mode: "subscription",

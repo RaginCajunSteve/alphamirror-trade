@@ -1,9 +1,16 @@
+import { getAuthenticatedSession, matchesSession } from "@/lib/wallet-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { appBaseUrl, getStripe } from "@/lib/stripe";
 import { checkoutSessionParams } from "@/lib/stripe-checkout";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 
 export async function POST(request: NextRequest) {
+  const wallet = await getAuthenticatedSession(request);
+  if (!wallet) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = request.body ? await request.json() : {};
+  if (body?.userAddress !== undefined && !matchesSession(wallet, body.userAddress)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const stripe = getStripe();
   const priceId = process.env.STRIPE_PRO_PRICE_ID;
 
@@ -14,15 +21,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json();
-  const { userAddress, turnstileToken } = body as {
-    userAddress?: string;
-    turnstileToken?: string;
-  };
-  if (!userAddress) {
-    return NextResponse.json({ error: "Missing userAddress" }, { status: 400 });
-  }
-
+  const userAddress = wallet.sub;
+  const turnstileToken = body?.turnstileToken;
   const turnstile = await verifyTurnstileToken(
     turnstileToken,
     process.env.TURNSTILE_SECRET_KEY,
@@ -43,9 +43,7 @@ export async function POST(request: NextRequest) {
       }),
     );
     return NextResponse.json({ url: session.url });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Checkout failed";
-    console.error("stripe checkout:", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Checkout failed" }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { readDataJson, writeDataJson } from "@/lib/data-adapter";
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
@@ -8,10 +9,13 @@ import {
   sendProWelcomeReceipt,
 } from "@/lib/stripe-emails";
 import { addOpsNotifyContact } from "@/lib/ops/storage";
-import { recordRevenueDelta, setSubscription } from "@/lib/storage";
+import { getSubscription, getRevenueStats, recordRevenueDelta, setSubscription } from "@/lib/storage";
 import { plans } from "@/lib/pricing";
 
 export const runtime = "nodejs";
+
+// Serialize verified deliveries in this isolate while updating the shared KV list.
+let pending = Promise.resolve();
 
 async function customerEmail(
   stripe: Stripe,
@@ -26,10 +30,8 @@ async function customerEmail(
 export async function POST(request: Request) {
   try {
     return await handleStripeWebhook(request);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Webhook handler failed";
-    console.error("stripe webhook unhandled:", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Webhook handler failed" }, { status: 500 });
   }
 }
 
@@ -49,73 +51,75 @@ async function handleStripeWebhook(request: Request) {
   let event: Stripe.Event;
   try {
     event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Invalid signature";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object as Stripe.Checkout.Session;
+  const delivery = pending.then(() => processEvent(stripe, event));
+  pending = delivery.then(() => undefined, () => undefined);
+  return delivery;
+}
+
+async function processEvent(stripe: Stripe, event: Stripe.Event) {
+  const key = "stripe-webhook-processed.json";
+  const processed = new Set(await readDataJson<string[]>(key, []));
+  const received = NextResponse.json({ received: true });
+  if (processed.has(event.id)) return received;
+  async function remember(...ids: string[]) {
+    await writeDataJson(key, [...processed, event.id, ...ids].slice(-4096));
+  }
+
+  if (event.type === "checkout.session.async_payment_failed") {
+    const { metadata, subscription } = event.data.object;
+    const wallet = metadata?.userAddress;
+    const id = typeof subscription === "string" ? subscription : subscription?.id;
+    if (wallet && id && (await getSubscription(wallet)).stripeSubscriptionId === id) {
+      await setSubscription(wallet, "free");
+    }
+    await remember();
+    return received;
+  }
+
+  if (event.type === "checkout.session.completed" ||
+      event.type === "checkout.session.async_payment_succeeded") {
+    const session = event.data.object;
     const userAddress = session.metadata?.userAddress;
-    if (userAddress) {
+    const paid = event.type === "checkout.session.async_payment_succeeded" ||
+      session.payment_status === "paid" || session.payment_status === "no_payment_required";
+    if (!paid || !userAddress) {
+      await remember();
+      return received;
+    }
+    if (processed.has(session.id)) return received;
+    // The fallback revenue estimate counts Pro records, so capture it before granting.
+    const baseline = await getRevenueStats();
+    const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
+    await setSubscription(userAddress, "pro", {
+      stripeCustomerId: customerId,
+      stripeSubscriptionId: typeof session.subscription === "string"
+        ? session.subscription : session.subscription?.id,
+    });
+    await recordRevenueDelta(0, plans.pro.priceUsdMonthly, baseline);
+    await remember(session.id);
+
+    if (customerId) {
       try {
-        await setSubscription(userAddress, "pro", {
-          stripeCustomerId: session.customer?.toString(),
-          stripeSubscriptionId: session.subscription?.toString(),
-        });
-        await recordRevenueDelta(0, plans.pro.priceUsdMonthly);
-
-        const customerId = session.customer?.toString();
-        if (customerId) {
-          try {
-            await applyBillingDefaultsToCustomer(stripe, customerId);
-          } catch (err) {
-            console.error("stripe billing defaults:", err);
-          }
-        }
-
-        const to = session.customer_details?.email;
-        if (!to && customerId) {
-          try {
-            const fetched = await customerEmail(stripe, customerId);
-            if (fetched) {
-              const mailed = await sendProWelcomeReceipt({
-                to: fetched,
-                walletAddress: userAddress,
-                amountUsd: proPlanAmountUsd(),
-              });
-              if (!mailed.ok) console.error("pro welcome email:", mailed.error);
-            }
-          } catch (err) {
-            console.error("stripe customer email:", err);
-          }
-        } else if (to) {
-          const mailed = await sendProWelcomeReceipt({
-            to,
-            walletAddress: userAddress,
-            amountUsd: proPlanAmountUsd(),
-          });
-          if (!mailed.ok) console.error("pro welcome email:", mailed.error);
-        }
-
-        const notifyEmail =
-          session.customer_details?.email ??
-          (customerId ? await customerEmail(stripe, customerId) : null);
-        if (notifyEmail) {
-          await addOpsNotifyContact({
-            email: notifyEmail,
-            wallet: userAddress,
-            source: "stripe",
-          });
-        }
-      } catch (err) {
-        console.error("checkout.session.completed:", err);
-        return NextResponse.json(
-          { error: err instanceof Error ? err.message : "checkout handler failed" },
-          { status: 500 },
-        );
+        await applyBillingDefaultsToCustomer(stripe, customerId);
+      } catch {
+        console.error("Stripe billing defaults failed");
       }
     }
+    const to = session.customer_details?.email ?? (await customerEmail(stripe, customerId ?? null));
+    if (to) {
+      const mailed = await sendProWelcomeReceipt({
+        to,
+        walletAddress: userAddress,
+        amountUsd: proPlanAmountUsd(),
+      });
+      if (!mailed.ok) console.error("Pro welcome email failed");
+      await addOpsNotifyContact({ email: to, wallet: userAddress, source: "stripe" });
+    }
+    return received;
   }
 
   if (event.type === "invoice.paid") {
@@ -133,6 +137,7 @@ async function handleStripeWebhook(request: Request) {
         periodLabel: invoice.lines?.data?.[0]?.description ?? null,
       });
     }
+    await remember();
   }
 
   if (
@@ -147,6 +152,13 @@ async function handleStripeWebhook(request: Request) {
       sub.status === "active" ||
       sub.status === "trialing" ||
       sub.status === "past_due";
+    if (active && sub.cancel_at_period_end) {
+      const current = await getSubscription(userAddress);
+      if (current.plan === "free" && current.stripeSubscriptionId === sub.id) {
+        await remember();
+        return received;
+      }
+    }
     if (active) {
       await setSubscription(userAddress, "pro", {
         stripeCustomerId: sub.customer?.toString(),
@@ -155,7 +167,8 @@ async function handleStripeWebhook(request: Request) {
     } else {
       await setSubscription(userAddress, "free");
     }
+    await remember();
   }
 
-  return NextResponse.json({ received: true });
+  return received;
 }

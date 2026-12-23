@@ -1,4 +1,5 @@
 import {
+  getSubscription,
   deleteMirrors,
   listMirrors,
   updateMirrorsStatus,
@@ -70,6 +71,11 @@ async function authorizeMutation(request: Request) {
   return { session, params, body: parsed.data };
 }
 
+async function requirePro(wallet: string) {
+  return (await getSubscription(wallet)).plan === "pro"
+    ? null : error("Live mirroring requires Pro.", 402);
+}
+
 export async function POST(request: Request) {
   const auth = await authorizeMutation(request);
   if (auth instanceof Response) return auth;
@@ -84,6 +90,11 @@ export async function POST(request: Request) {
 
   if (!alphaWallet) {
     return error("Missing alphaWallet", 400);
+  }
+
+  if (mode === "live") {
+    const denied = await requirePro(auth.session.sub);
+    if (denied) return denied;
   }
 
   const mirror: MirrorConfig = {
@@ -112,7 +123,14 @@ export async function PATCH(request: Request) {
 
   if (body.ids) {
     if (!body.status) return error("Missing status", 400);
-    const result = await updateMirrorsStatus(body.ids, session.sub, body.status);
+    const mirrors = await listMirrors();
+    const ids = new Set(body.ids);
+    if (body.status === "active" && mirrors.some(m =>
+      ids.has(m.id) && m.mode === "live" && matchesSession(session, m.userAddress))) {
+      const denied = await requirePro(session.sub);
+      if (denied) return denied;
+    }
+    const result = await updateMirrorsStatus(body.ids, session.sub, body.status, mirrors);
     if (result.forbidden.length) return error("Forbidden", 403);
     if (!result.updated.length) return error("No mirrors updated", 404);
     return Response.json({ ok: true, ...result });
@@ -123,6 +141,11 @@ export async function PATCH(request: Request) {
   const existing = mirrors.find((m) => m.id === body.id);
   if (!existing) return error("Mirror not found", 404);
   if (!matchesSession(session, existing.userAddress)) return error("Forbidden", 403);
+
+  if (body.mode === "live" || (body.status === "active" && (body.mode ?? existing.mode) === "live")) {
+    const denied = await requirePro(session.sub);
+    if (denied) return denied;
+  }
 
   const updated: MirrorConfig = {
     ...existing,

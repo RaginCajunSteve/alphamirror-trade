@@ -1,3 +1,4 @@
+import { effectivePlan } from "./subscription-status";
 import { readDataJson, writeDataJson } from "./data-adapter";
 import type {
   FeedbackEntry,
@@ -92,13 +93,14 @@ export async function updateMirrorsStatus(
   ids: string[],
   userAddress: string,
   status: MirrorStatus,
+  loaded?: MirrorConfig[],
 ): Promise<{
   updated: MirrorConfig[];
   notFound: string[];
   forbidden: string[];
 }> {
   const uniqueIds = [...new Set(ids.filter(Boolean))];
-  const mirrors = await readDataJson<MirrorConfig[]>("mirrors.json", []);
+  const mirrors = loaded ?? await readDataJson<MirrorConfig[]>("mirrors.json", []);
   const updated: MirrorConfig[] = [];
   const notFound: string[] = [];
   const forbidden: string[] = [];
@@ -128,10 +130,10 @@ export async function updateMirrorsStatus(
 export async function getSubscription(userAddress: string): Promise<Subscription> {
   const subs = await readDataJson<Subscription[]>("subscriptions.json", []);
   const found = subs.find(
-    (s) => s.userAddress.toLowerCase() === userAddress.toLowerCase(),
+    (s) => sameOwner(s.userAddress, userAddress),
   );
   return (
-    found ?? {
+    found ? { ...found, plan: effectivePlan(found) } : {
       userAddress,
       plan: "free",
       startedAt: new Date().toISOString(),
@@ -146,7 +148,7 @@ export async function setSubscription(
 ): Promise<Subscription> {
   const subs = await readDataJson<Subscription[]>("subscriptions.json", []);
   const idx = subs.findIndex(
-    (s) => s.userAddress.toLowerCase() === userAddress.toLowerCase(),
+    (s) => sameOwner(s.userAddress, userAddress),
   );
   const row: Subscription = {
     userAddress,
@@ -196,8 +198,9 @@ export async function getRevenueStats(): Promise<RevenueStats> {
 export async function recordRevenueDelta(
   feeUsd: number,
   subscriptionUsd = 0,
+  baseline?: RevenueStats,
 ): Promise<RevenueStats> {
-  const stats = await getRevenueStats();
+  const stats = baseline ?? await getRevenueStats();
   const next: RevenueStats = {
     totalFeesUsd: stats.totalFeesUsd + feeUsd,
     totalSubscriptionUsd: stats.totalSubscriptionUsd + subscriptionUsd,
