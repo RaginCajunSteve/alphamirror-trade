@@ -11,8 +11,8 @@ const links = [
 export function Footer() {
   return (
     <footer className="mt-8 border-t border-border/60 bg-surface/40">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-xs text-muted md:flex-row md:items-start md:justify-between">
-        <div className="space-y-1">
+      <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-4 px-4 py-6 text-xs text-muted md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0 space-y-1 break-words">
           <p className="font-medium text-foreground">Alpha Mirror</p>
           <p>
             Not financial, investment, tax, or legal advice. Rankings are historical on-chain estimates.
@@ -20,13 +20,13 @@ export function Footer() {
           </p>
           <p>© {new Date().getFullYear()} Alpha Mirror, operated by Lightning Communications.</p>
         </div>
-        <nav aria-label="Legal" className="flex flex-wrap gap-x-4 gap-y-2">
+        <nav aria-label="Legal" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 break-words">
           {links.map((l) => (
             <Link key={l.href} href={l.href} className="hover:text-accent">
               {l.label}
             </Link>
           ))}
-          <a href="mailto:support@alphamirror.trade" className="hover:text-accent">
+          <a href="mailto:support@alphamirror.trade" className="break-all hover:text-accent">
             support@alphamirror.trade
           </a>
         </nav>
