@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { shouldCloudflareSkip, tripToPi17, defaultRunnerState } from "../lib/indexer/shared/failover-state.mjs";
+import { evmScoredAt, shouldCloudflareSkip, tripToPi17, defaultRunnerState } from "../lib/indexer/shared/failover-state.mjs";
 
 test("status treats indexer scores older than 8 hours as stale", () => {
   const src = readFileSync(new URL("../lib/ops/status.ts", import.meta.url), "utf8");
@@ -13,6 +13,19 @@ test("pi17 discovery success does not make stale leaderboard scores fresh", () =
   const src = readFileSync(new URL("../app/api/ops/indexer-failover/route.ts", import.meta.url), "utf8");
   assert.ok(src.includes("recordPi17Success"));
   assert.ok(src.includes("if (elite)"));
+});
+
+test("XRPL or TRON merge timestamp does not count as a fresh EVM score", () => {
+  const merged = evmScoredAt({
+    scoredAt: "2026-12-23T15:45:20.924Z",
+    startedAt: "2026-12-22T12:00:56.801Z",
+  });
+  assert.equal(merged, "2026-12-22T12:00:56.801Z");
+  assert.equal(evmScoredAt({
+    scoredAt: "2026-12-23T15:45:20.924Z",
+    evmScoredAt: "2026-12-23T18:05:00.000Z",
+    startedAt: "2026-12-23T18:00:00.000Z",
+  }), "2026-12-23T18:05:00.000Z");
 });
 
 test("Cloudflare indexer does not skip when pi17 is active but scores are stale", () => {

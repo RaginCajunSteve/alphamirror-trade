@@ -147,7 +147,10 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
 test("stale scores are rescored even when discovery would otherwise run", async t => {
   const f = fixture();
   f.env.INDEXER_SCORE_ONLY = "0";
-  f.rows.set(meta, { scoredAt: "2026-12-22T20:44:00.000Z" });
+  f.rows.set(meta, {
+    scoredAt: "2026-12-23T15:45:20.924Z",
+    startedAt: "2026-12-22T12:00:56.801Z",
+  });
   let routers = 0;
   t.mock.method(globalThis, "fetch", (url) => {
     if (new URL(url).searchParams.get("action") === "txlist") routers++;
@@ -251,5 +254,15 @@ test("ops validates before writing, merges addresses, invalidates caches and pre
   assert.equal(full.state.activeRunner, "pi17");
   assert.equal(full.state.switchBackAt, trip.switchBackAt);
   assert.equal(f.rows.get(meta).scoredAt, f.rows.get(elite).scoredAt);
+  assert.equal(f.rows.get(meta).evmScoredAt, f.rows.get(meta).scoredAt);
   assert.deepEqual(f.rows.get(meta).eliteByWindow, { "30d": 1, "90d": 0, "180d": 0 });
+  const evmBefore = f.rows.get(meta).evmScoredAt;
+  const xrpl = await (await call("POST", { mode: "xrpl", mergeElite: true, elite: {
+    scoredAt: "2026-12-23T15:45:20.924Z",
+    byWindow: { "30d": [], "90d": [], "180d": [] },
+    wallets: [],
+  } })).json();
+  assert.equal(xrpl.eliteUpdated, true);
+  assert.equal(f.rows.get(meta).scoredAt, "2026-12-23T15:45:20.924Z");
+  assert.equal(f.rows.get(meta).evmScoredAt, evmBefore);
 });

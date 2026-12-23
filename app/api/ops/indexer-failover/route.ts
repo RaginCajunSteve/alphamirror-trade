@@ -171,6 +171,7 @@ export async function POST(request: Request) {
     await writeDataJson(LEADERBOARD_KV_KEYS.meta, {
       ...meta,
       scoredAt,
+      evmScoredAt: mode === "full" ? scoredAt : meta?.evmScoredAt,
       walletsTracked: merged.length,
       eliteCount: nextWallets.length,
       eliteByWindow: {

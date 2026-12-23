@@ -50,6 +50,7 @@ import {
 
 import {
   KV_FAILOVER_STATE,
+  evmScoredAt,
   isPaywallError,
   normalizeRunnerState,
   recordCloudflareSuccess,
@@ -210,6 +211,24 @@ function selectTopByRoi(scoredWallets, window) {
   return selectTopWithQuotas(scoredWallets, window, TOP_LEADERBOARD_SIZE);
 }
 
+function isNonEvmWallet(wallet) {
+  const chains = wallet?.chainsActive ?? wallet?.chains ?? [];
+  return chains.some((chain) => chain === "xrpl" || chain === "tron" || chain === "solana");
+}
+
+function mergeNonEvmWallets(evmWallets, previousWallets) {
+  const merged = [...(evmWallets ?? [])];
+  const seen = new Set(merged.map((wallet) => String(wallet.address).toLowerCase()));
+  for (const wallet of previousWallets ?? []) {
+    if (!isNonEvmWallet(wallet)) continue;
+    const key = String(wallet.address).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(wallet);
+  }
+  return merged;
+}
+
 function buildEliteByWindow(scoredWallets) {
   const byWindow = { "30d": [], "90d": [], "180d": [] };
   const addressSets = { "30d": new Set(), "90d": new Set(), "180d": new Set() };
@@ -368,7 +387,7 @@ export async function runLeaderboardIndexer(kv, env, options = {}) {
   const now = options.now ?? new Date();
   const state = normalizeRunnerState(await kvGet(kv, KV_FAILOVER_STATE, null), now);
   const metaPreview = await kvGet(kv, KV_META, null);
-  const skip = shouldCloudflareSkip(state, now, metaPreview?.scoredAt ?? null);
+  const skip = shouldCloudflareSkip(state, now, evmScoredAt(metaPreview));
   if (options.bypassCooldown !== true && skip.skip) {
     console.log("leaderboard-indexer cooldown until", state.switchBackAt);
     return { skipped: true, activeRunner: "pi17", switchBackAt: state.switchBackAt, reason: skip.reason };
@@ -424,7 +443,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
   // leaderboard is already stale, score the candidates already in KV instead of
   // spending the cron budget on another discovery pass.
   const previousMeta = await kvGet(kv, KV_META, null);
-  const previousScoredMs = previousMeta?.scoredAt ? Date.parse(previousMeta.scoredAt) : NaN;
+  const previousScoredMs = evmScoredAt(previousMeta) ? Date.parse(evmScoredAt(previousMeta)) : NaN;
   const startedMs = Date.parse(startedAt);
   const scoresStale = !Number.isFinite(previousScoredMs) || startedMs - previousScoredMs > 8 * 3600 * 1000;
   const scoreOnly = limits.scoreOnly || (scoresStale && prevCandidates.length > 0);
@@ -491,8 +510,10 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
         byWindow["90d"].length
       : 0;
 
+  const scoredAt = new Date().toISOString();
   const meta = {
-    scoredAt: new Date().toISOString(),
+    scoredAt,
+    evmScoredAt: scoredAt,
     startedAt,
     walletsTracked: candidates.length,
     walletsScored: scored,
@@ -528,10 +549,21 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
     indexerMode: modeLabel,
   };
 
+  const previousElite = await kvGet(kv, KV_ELITE, null);
+  const mergedWindows = { "30d": [], "90d": [], "180d": [] };
+  for (const window of WINDOWS) {
+    mergedWindows[window] = mergeNonEvmWallets(byWindow[window], previousElite?.byWindow?.[window]);
+  }
   const elitePayload = {
     scoredAt: meta.scoredAt,
-    byWindow,
-    wallets: union,
+    byWindow: mergedWindows,
+    wallets: mergeNonEvmWallets(union, previousElite?.wallets),
+  };
+  meta.eliteCount = elitePayload.wallets.length;
+  meta.eliteByWindow = {
+    "30d": mergedWindows["30d"].length,
+    "90d": mergedWindows["90d"].length,
+    "180d": mergedWindows["180d"].length,
   };
 
   await Promise.all([

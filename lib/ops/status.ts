@@ -7,6 +7,7 @@ import {
   getOpsState,
 } from "./storage";
 import { getLeaderboardMeta } from "@/lib/indexer/storage";
+import { evmScoredAt } from "@/lib/indexer/shared/failover-state.mjs";
 import { getDataContext } from "@/lib/data-adapter";
 import type { PublicStatus } from "./types";
 
@@ -78,16 +79,16 @@ export async function getDetailedPublicStatus(): Promise<HonestPublicStatus> {
 
   const degradedReasons: string[] = [];
 
-  const scoredAt = meta?.scoredAt ?? null;
+  const scoredAt = evmScoredAt(meta);
   let indexerFresh = true;
   if (!scoredAt) {
     indexerFresh = false;
-    degradedReasons.push("Leaderboard indexer has no recorded score timestamp");
+    degradedReasons.push("Leaderboard indexer has no recorded EVM score timestamp");
   } else {
     const ageMs = Date.now() - Date.parse(scoredAt);
     if (Number.isFinite(ageMs) && ageMs > INDEXER_STALE_MS) {
       indexerFresh = false;
-      degradedReasons.push(`Leaderboard indexer data is stale (${Math.round(ageMs / 3_600_000)}h old)`);
+      degradedReasons.push(`EVM leaderboard scores are stale (${Math.round(ageMs / 3_600_000)}h old)`);
     }
   }
 

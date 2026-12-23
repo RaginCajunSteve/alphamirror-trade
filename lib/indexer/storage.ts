@@ -4,6 +4,7 @@ import { LEADERBOARD_KV_KEYS } from "./constants";
 
 export interface LeaderboardMeta {
   scoredAt: string;
+  evmScoredAt?: string;
   startedAt?: string;
   walletsTracked: number;
   walletsScored?: number;
