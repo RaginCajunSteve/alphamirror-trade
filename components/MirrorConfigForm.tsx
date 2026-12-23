@@ -29,6 +29,11 @@ import {
 
 function liveMirrorSetupCopy(): string {
   const op = getMirrorRouterCapability("optimism");
+  const baseV2 = getMirrorRouterCapability("base") === "base-swap";
+  const arbV2 = getMirrorRouterCapability("arbitrum") === "swap-v2";
+  if (op === "swap-v2" && baseV2 && arbV2) {
+    return "On Optimism, Base, and Arbitrum, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. An on-chain price floor based on the 30-minute TWAP rejects fills too far below the reference price, and the keeper minimum can only tighten that floor. Per-trade caps, daily caps, and deadline are also enforced. Setup asks for USDC and WETH approvals on each selected network. Network gas applies. No platform fee is charged.";
+  }
   if (op === "swap-v2") {
     return "On Optimism, MirrorRouterV2 can pull the approved token via allowance and swap through allowlisted Uniswap V3 routers. Output goes to your wallet. An on-chain price floor rejects fills more than 1% below the reference price, and the keeper minimum can only tighten that floor. Per-trade caps, daily caps, and deadline are also enforced. The Base and Arbitrum routers currently record signals only until swap-capable routers are deployed on those chains. Network gas applies. No platform fee is charged.";
   }
@@ -41,6 +46,21 @@ import { DisclaimerBanner } from "./DisclaimerBanner";
 import { switchToBscForTarget } from "@/lib/bsc-wallet-switch";
 
 const ALL_CHAINS: Chain[] = WATCH_CHAINS;
+
+/** Canonical WETH on each Pro EVM execution chain. */
+const WETH_BY_CHAIN: Partial<Record<Chain, `0x${string}`>> = {
+  optimism: "0x4200000000000000000000000000000000000006",
+  base: "0x4200000000000000000000000000000000000006",
+  arbitrum: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+};
+
+/** True when the chain's configured MirrorRouter is a swap-capable MirrorRouterV2. */
+function isV2SwapChain(chain: Chain): boolean {
+  const cap = getMirrorRouterCapability(chain);
+  if (chain === "base") return cap === "base-swap";
+  if (chain === "optimism" || chain === "arbitrum") return cap === "swap-v2";
+  return false;
+}
 
 export function MirrorConfigForm({
   alphaWallet,
@@ -163,10 +183,11 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
     }
 
     // MirrorRouterV2 sells pull WETH from the user. USDC-only approval cannot fund sells.
-    if (cfg.chainKey === "optimism" && getMirrorRouterCapability("optimism") === "swap-v2") {
-      setTxStep("Confirm WETH approve on Optimism...");
+    const v2SwapChain = isV2SwapChain(cfg.chainKey);
+    if (v2SwapChain) {
+      setTxStep(`Confirm WETH approve on ${cfg.label}...`);
       const wethApprove = await writeContractAsync({
-        address: "0x4200000000000000000000000000000000000006",
+        address: WETH_BY_CHAIN[cfg.chainKey]!,
         abi: erc20ApproveAbi,
         functionName: "approve",
         args: [routerAddress, parseUnits("2", 18)],
@@ -175,7 +196,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
       if (publicClient) {
         await publicClient.waitForTransactionReceipt({ hash: wethApprove });
       }
-      setTxStep("Confirm slippage limit on Optimism...");
+      setTxStep(`Confirm slippage limit on ${cfg.label}...`);
       const slipHash = await writeContractAsync({
         address: routerAddress,
         abi: mirrorRouterV2Abi,
@@ -345,9 +366,9 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
           </label>
         </div>
 
-        {getMirrorRouterCapability("optimism") === "swap-v2" && chains.includes("optimism") && (
+        {chains.some((c) => isV2SwapChain(c)) && (
           <label className="block text-sm">
-            Optimism max slippage vs reference price (bps, 1–100)
+            Max slippage vs reference price (bps, 1–100)
             <input
               type="number"
               min={1}

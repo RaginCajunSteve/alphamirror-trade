@@ -43,13 +43,33 @@ test("keeper config: NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2 overrides the legacy 
   );
 });
 
-test("wrangler configs do not set Base or Arbitrum V2 routers yet", () => {
+const BASE_V2 = "0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851";
+const ARBITRUM_V2 = "0x8D2f1624486A706C88a1962D5D5e4CE63212c07A";
+
+test("wrangler configs point Base and Arbitrum at the deployed, verified MirrorRouterV2 routers", () => {
   for (const file of ["../wrangler.jsonc", "../wrangler.keeper.jsonc"]) {
     const vars = JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")).vars ?? {};
-    assert.equal(vars.NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2, undefined, file);
-    assert.equal(vars.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2, undefined, file);
+    assert.equal(vars.NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2, BASE_V2, file);
+    assert.equal(vars.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2, ARBITRUM_V2, file);
+    // Legacy addresses stay configured as fallbacks.
+    assert.equal(vars.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS, LEGACY_BASE, file);
     assert.equal(vars.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM, LEGACY_ARBITRUM, file);
   }
+});
+
+test("keeper and site resolve the deployed wrangler V2 addresses", () => {
+  const vars = JSON.parse(readFileSync(new URL("../wrangler.keeper.jsonc", import.meta.url), "utf8")).vars;
+  assert.equal(executionRouterAddress("base", vars), BASE_V2);
+  assert.equal(executionRouterAddress("arbitrum", vars), ARBITRUM_V2);
+  const r = siteConfig({
+    NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS: vars.NEXT_PUBLIC_MIRROR_ROUTER_ADDRESS,
+    NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2: vars.NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2,
+    NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM: vars.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM,
+    NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2: vars.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2,
+  });
+  assert.equal(r.cap, "swap-v2");
+  assert.equal(r.addr, ARBITRUM_V2);
+  assert.equal(r.base, "base-swap");
 });
 
 // lib/execution-config.ts reads process.env at module load, so evaluate it in a fresh process.

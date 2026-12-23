@@ -99,7 +99,7 @@ test("site execution config only returns base-swap for a configured Base V2 rout
   assert.equal(mod.getMirrorRouterCapability("optimism"), "swap-v2");
 });
 
-test("site copy reflects live Optimism V2 and event-only Base/Arbitrum", () => {
+test("site copy reflects live Optimism, Base, and Arbitrum MirrorRouterV2", () => {
   const stale = [/future router deployment/, /until MirrorRouterV2 is deployed/, /until Optimism MirrorRouterV2 is deployed/,
     /Base uses its own swap-capable router/, /swap-capable MirrorRouter when that contract is configured/,
     /Base uses a swap-capable router when that contract is live/];
@@ -110,8 +110,13 @@ test("site copy reflects live Optimism V2 and event-only Base/Arbitrum", () => {
     for (const re of stale) assert.ok(!re.test(s), `${f} still has stale copy ${re}`);
   }
   for (const f of ["app/page.tsx", "app/how-it-works/page.tsx", "app/terms/page.tsx", "components/RiskDisclosureContent.tsx"]) {
-    assert.ok(src(f).includes("0xe7B4Be9f4f1e06339d1565d6497628e44e6F2851"), `${f} names MirrorRouterV2`);
+    assert.match(src(f), /On Optimism, Base, and Arbitrum/, `${f} names all three V2 chains`);
+    assert.doesNotMatch(src(f), /record signals only|are event-only|until swap-capable routers are deployed/, `${f} still says Base/Arbitrum are event-only`);
   }
+  // Setup form approves WETH and sets slippage on every chain wired to MirrorRouterV2.
+  const form = src("components/MirrorConfigForm.tsx");
+  assert.match(form, /arbitrum: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"/);
+  assert.match(form, /if \(v2SwapChain\) \{/);
 });
 
 test("/status displays the same scoredAt as /api/leaderboard", () => {
