@@ -162,6 +162,12 @@ export default {
   async fetch(request: Request, env: SupportEnv): Promise<Response> {
     const origin = request.headers.get("Origin");
 
+    // TEMP diagnostic: expose the last recorded support chat error (error class/message only, no secrets).
+    if (new URL(request.url).pathname === "/diag/support-last-error") {
+      const v = await env.DATA_KV.get("support-chat:last-error");
+      return new Response(v ?? "none", { headers: { "content-type": "application/json" } });
+    }
+
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
