@@ -17,7 +17,7 @@ export default function PricingPage() {
       <div className="text-center">
         <h1 className="text-3xl font-bold">Pricing</h1>
         <p className="mt-3 text-muted max-w-xl mx-auto">
-          Paper mirroring is free forever. Pro unlocks live execution on{" "}
+          Paper mirroring is free forever. Pro unlocks on-chain signal recording on{" "}
           {liveExecutionNetworksLabel()} — $29/mo via Stripe, renewing monthly until you cancel. No
           per-trade platform fee is currently charged. Client-signed swaps pay only network costs and
           third-party DEX fees.

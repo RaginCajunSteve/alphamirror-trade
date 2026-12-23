@@ -100,7 +100,8 @@ export interface MirrorExecution {
   pnlUsd: number;
   platformFeeUsd: number;
   timestamp: string;
-  status: "simulated" | "executed" | "failed" | "pending_chain";
+  txHash?: string;
+  status: "simulated" | "recorded" | "executed" | "failed" | "pending_chain";
 }
 
 export interface RevenueStats {

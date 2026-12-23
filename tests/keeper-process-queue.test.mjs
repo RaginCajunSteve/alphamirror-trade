@@ -26,7 +26,7 @@ const router = "0x" + "4".repeat(40);
 const hash = "0x" + "5".repeat(64);
 
 for (const [scenario, mode, expected] of [
-  ["successful receipt", "live", "executed"],
+  ["successful receipt", "live", "recorded"],
   ["receipt rejected", "live", "failed"],
   ["transaction reverted", "live", "failed"],
   ["missing public client", "live", "simulated"],
@@ -54,6 +54,9 @@ for (const [scenario, mode, expected] of [
     assert.equal(JSON.parse(await readFile(queuePath, "utf8"))[0].status, expected);
 
     const calls = expected === "simulated" ? 0 : 1;
+    assert.equal(executions[0].platformFeeUsd, 0);
+    assert.equal(executions[0].txHash, calls ? hash : undefined);
+    if (calls) assert.equal(executions[0].pnlUsd, 0);
     assert.equal(writeContract.mock.callCount(), calls);
     assert.equal(waitForTransactionReceipt.mock.callCount(), calls);
     if (calls) {

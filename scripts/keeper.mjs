@@ -39,7 +39,6 @@ function loadEnvLocal() {
   }
 }
 
-const PLATFORM_FEE_BPS = 50;
 
 const mirrorRouterAbi = [
   {
@@ -74,19 +73,6 @@ function simulatePnl(tradeUsd, winRate = 0.68) {
   return tradeUsd * move;
 }
 
-async function recordRevenue(feeUsd, dataDir) {
-  const stats = await readJson("revenue.json", {
-    totalFeesUsd: 0,
-    totalSubscriptionUsd: 0,
-    executionCount: 0,
-    lastUpdated: new Date().toISOString(),
-  }, dataDir);
-  stats.totalFeesUsd += feeUsd;
-  stats.executionCount += 1;
-  stats.lastUpdated = new Date().toISOString();
-  await writeJson("revenue.json", stats, dataDir);
-}
-
 export async function processQueueItem(
   entry, mirrors, routerAddress, walletClient, publicClient, dataDir = DATA_DIR,
 ) {
@@ -114,8 +100,6 @@ export async function processQueueItem(
       mirror.perTradeCapUsd * (mirror.userRatioPct / 100) * entry.newTransfers,
     );
     const pnlUsd = simulatePnl(tradeUsd);
-    const platformFeeUsd =
-      mirror.mode === "live" ? (tradeUsd * PLATFORM_FEE_BPS) / 10_000 : 0;
 
     const exec = {
       id: `ex-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -127,7 +111,7 @@ export async function processQueueItem(
       queueId: entry.id,
       tradeUsd: Math.round(tradeUsd * 100) / 100,
       pnlUsd: Math.round(pnlUsd * 100) / 100,
-      platformFeeUsd: Math.round(platformFeeUsd * 100) / 100,
+      platformFeeUsd: 0,
       timestamp: new Date().toISOString(),
       status: "simulated",
     };
@@ -145,9 +129,11 @@ export async function processQueueItem(
             alphaTxHash,
           ],
         });
+        exec.txHash = hash;
+        exec.pnlUsd = 0;
         const receipt = await publicClient.waitForTransactionReceipt({ hash });
-        if (receipt.status === "reverted") throw new Error("Transaction reverted");
-        exec.status = "executed";
+        if (receipt.status !== "success") throw new Error("Transaction reverted");
+        exec.status = "recorded";
       } catch (err) {
         exec.status = "failed";
         console.error(`[error] live execute ${mirror.id}: ${err.message ?? err}`);
@@ -155,9 +141,8 @@ export async function processQueueItem(
     }
 
     if (exec.status === "failed") queueStatus = "failed";
-    if (exec.status === "executed" && queueStatus !== "failed") queueStatus = "executed";
+    if (exec.status === "recorded" && queueStatus !== "failed") queueStatus = "recorded";
     executions.push(exec);
-    if (platformFeeUsd > 0) await recordRevenue(platformFeeUsd, dataDir);
 
     console.log(
       `[EXEC] ${exec.status} ${mirror.mode} ${entry.chain} user=${mirror.userAddress.slice(0, 8)}... trade=$${exec.tradeUsd} pnl=$${exec.pnlUsd} fee=$${exec.platformFeeUsd}`,

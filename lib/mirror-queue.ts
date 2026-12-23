@@ -6,7 +6,7 @@ export interface MirrorQueueEntry {
   chain: string;
   newTransfers: number;
   timestamp: string;
-  status: "queued" | "simulated" | "executed" | "failed";
+  status: "queued" | "simulated" | "recorded" | "pending_chain" | "executed" | "failed";
   txHash?: string;
   txType?: string;
   ledgerSeq?: number;

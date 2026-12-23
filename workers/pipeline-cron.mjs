@@ -29,7 +29,6 @@ import {
   resolveAlphaTxHash,
 } from "./etherscan-client.mjs";
 
-const PLATFORM_FEE_BPS = 50;
 const RPC_TIMEOUT_MS = 8_000;
 
 const mirrorRouterAbi = [
@@ -189,13 +188,6 @@ function simulatePnl(tradeUsd) {
   return tradeUsd * move;
 }
 
-function resolveExecutionStatus(mirror, execClients, entryChain, env) {
-  if (mirror.mode !== "live") return "simulated";
-  if (!canExecuteLiveOnChain(entryChain, mirror.mode, env)) return "pending_chain";
-  if (!execClients) return "simulated";
-  return "executed";
-}
-
 async function keeperTick(kv, env) {
   const pending = (await kvGet(kv, "mirror-queue.json", [])).filter((e) => e.status === "queued");
   if (pending.length === 0) return 0;
@@ -223,12 +215,15 @@ async function keeperTick(kv, env) {
     );
     if (matches.length === 0) continue;
 
-    let entryProcessed = false;
+    let queueStatus = "simulated";
     for (const mirror of matches) {
       const tradeUsd = Math.min(
         mirror.perTradeCapUsd,
         mirror.perTradeCapUsd * (mirror.userRatioPct / 100) * entry.newTransfers,
       );
+      const live = mirror.mode === "live";
+      const supported = live && canExecuteLiveOnChain(entry.chain, mirror.mode, env);
+      const execClients = supported && getExecutionClients(entry.chain, env, pk);
       const exec = {
         id: `ex-${Date.now().toString(36)}`,
         mirrorId: mirror.id,
@@ -238,24 +233,13 @@ async function keeperTick(kv, env) {
         mode: mirror.mode,
         queueId: entry.id,
         tradeUsd: Math.round(tradeUsd * 100) / 100,
-        pnlUsd: Math.round(simulatePnl(tradeUsd) * 100) / 100,
-        platformFeeUsd:
-          mirror.mode === "live" ? Math.round(((tradeUsd * PLATFORM_FEE_BPS) / 10_000) * 100) / 100 : 0,
+        pnlUsd: execClients ? 0 : Math.round(simulatePnl(tradeUsd) * 100) / 100,
+        platformFeeUsd: 0,
         timestamp: new Date().toISOString(),
-        status: resolveExecutionStatus(
-          mirror,
-          getExecutionClients(entry.chain, env, pk),
-          entry.chain,
-          env,
-        ),
+        status: live && !supported ? "pending_chain" : "simulated",
       };
 
-      const execClients = getExecutionClients(entry.chain, env, pk);
-      if (
-        mirror.mode === "live" &&
-        canExecuteLiveOnChain(entry.chain, mirror.mode, env) &&
-        execClients
-      ) {
+      if (execClients) {
         try {
           const alphaTxHash = resolveAlphaTxHash(entry);
           const hash = await execClients.walletClient.writeContract({
@@ -268,26 +252,22 @@ async function keeperTick(kv, env) {
               alphaTxHash,
             ],
           });
-          await execClients.publicClient.waitForTransactionReceipt({ hash });
-          exec.status = "executed";
+          exec.txHash = hash;
+          const receipt = await execClients.publicClient.waitForTransactionReceipt({ hash });
+          exec.status = receipt.status === "success" ? "recorded" : "failed";
         } catch {
           exec.status = "failed";
         }
       }
 
       executions.push(exec);
-      entryProcessed = true;
+      if (exec.status === "failed") queueStatus = "failed";
+      else if (queueStatus !== "failed" && exec.status !== "simulated") queueStatus = exec.status;
       processed++;
     }
 
     const qIdx = queue.findIndex((q) => q.id === entry.id);
-    if (qIdx >= 0 && entryProcessed) {
-      const hasLive = matches.some((m) => m.mode === "live");
-      const hasOnChain = matches.some(
-        (m) => m.mode === "live" && canExecuteLiveOnChain(entry.chain, m.mode, env),
-      );
-      queue[qIdx].status = hasLive ? (hasOnChain ? "executed" : "pending_chain") : "simulated";
-    }
+    if (qIdx >= 0) queue[qIdx].status = queueStatus;
   }
 
   await kvPut(kv, "mirror-executions.json", executions.slice(-500));
@@ -302,9 +282,9 @@ const worker = {
     ctx.waitUntil(
       (async () => {
         const queued = await watcherTick(kv, env);
-        const executed = await keeperTick(kv, env);
+        const processed = await keeperTick(kv, env);
         const scan = etherscanApiKey(env) ? "etherscan+rpc" : "rpc";
-        console.log(`pipeline queued=${queued} executed=${executed} watch=${scan}`);
+        console.log(`pipeline queued=${queued} processed=${processed} watch=${scan}`);
       })(),
     );
   },

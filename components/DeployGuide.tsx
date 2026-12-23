@@ -10,7 +10,7 @@ export function DeployGuide() {
   if (deployed.length > 0) {
     return (
       <div className="rounded-lg border border-accent/30 bg-accent/10 px-4 py-3 text-sm space-y-2">
-        <p className="font-medium text-accent">MirrorRouter — live execution networks</p>
+        <p className="font-medium text-accent">MirrorRouter — signal networks</p>
         <ul className="space-y-1.5 text-xs">
           {deployed.map((cfg) => {
             const addr = getMirrorRouterAddressForChain(cfg.chainKey);

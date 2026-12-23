@@ -28,8 +28,8 @@ function buildSteps() {
       body: "Connect MetaMask, set per-trade and daily limits, choose paper or live mode. Funds stay in your wallet.",
     },
     {
-      title: "Bot executes on alpha moves (Pro EVM)",
-      body: `When the elite wallet moves on ${watch}, our Cloudflare keeper cron detects it, scales to your caps, and either simulates (paper) or submits on-chain txs (live on ${live}).`,
+      title: "The keeper records signals (Pro EVM)",
+      body: `The keeper watches wallets on ${watch}. Paper mode simulates trades. Live mode records signals on ${live}. The current MirrorRouter cannot transfer USDC or execute swaps.`,
     },
     {
       title: "Client-signed mirrors (Solana, TRON, XRPL, Ethereum, Avalanche, BSC)",
@@ -37,7 +37,7 @@ function buildSteps() {
     },
     {
       title: "You stay in control",
-      body: "Pause anytime. Revoke allowances to stop completely. Send feedback on any page to help us improve.",
+      body: "Pause or remove a mirror anytime. Revoke unused allowances separately in your wallet.",
     },
   ];
 }
@@ -51,7 +51,7 @@ export default function HowItWorksPage() {
         <h1 className="text-3xl font-bold">How it works</h1>
         <p className="mt-3 text-lg text-muted">
           Built for retail traders who want to follow proven on-chain performers without giving up
-          custody. We support <strong>Pro automated mirrors</strong> on supported EVM chains (you grant a USDC allowance to MirrorRouter and a keeper submits trades) + <strong>client-signed mirrors</strong> on Solana, TRON, XRPL, Ethereum, Avalanche, and BSC, where you sign every transaction yourself.
+          custody. Pro EVM mirrors record signals on-chain. For client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche, and BSC, you sign each transaction yourself.
         </p>
       </div>
 

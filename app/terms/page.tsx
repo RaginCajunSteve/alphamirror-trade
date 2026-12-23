@@ -64,19 +64,12 @@ export default function TermsPage() {
       </section>
 
       <section>
-        <h2>4. Pro automated EVM mirroring</h2>
+        <h2>4. Pro EVM mirror signals</h2>
         <p>
-          Pro subscribers may enable automated live mirroring on supported EVM networks (currently
-          Base, Arbitrum, and Optimism, where a MirrorRouter contract is deployed). To do this you
-          grant the <strong>MirrorRouter</strong> smart contract a USDC token allowance and set
-          on-chain caps. When a tracked wallet trades, an Alpha Mirror <strong>keeper wallet</strong>{" "}
-          may submit a scaled trade on your behalf within those caps, without asking you to sign each
-          trade.
+          On Base, Arbitrum, and Optimism, the keeper can record mirror signals on-chain. Setup requests on-chain caps and a USDC allowance. The current MirrorRouter only emits events and cannot transfer USDC or execute swaps.
         </p>
         <ul>
-          <li>This is delegated execution. It differs from client-signed swaps because individual trades are not signed by you.</li>
-          <li>You accept smart-contract risk (bugs, exploits, unexpected behavior of MirrorRouter or the DEXes it uses) and keeper risk (downtime, delays, failed or mis-ordered transactions, RPC or infrastructure failures).</li>
-          <li>You can stop automated execution by pausing or removing the mirror and by revoking the USDC allowance for MirrorRouter in your wallet.</li>
+          <li>Keeper transactions may fail or be delayed. Pause or remove a mirror to stop new signals.</li>
           <li>Allowances remain in place until you revoke them, even if you cancel Pro.</li>
         </ul>
       </section>

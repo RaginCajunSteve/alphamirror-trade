@@ -1,5 +1,6 @@
 "use client";
 
+import { getExecutionChainConfig } from "@/lib/execution-config";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -52,7 +53,7 @@ function dashboardStatusMessage(
   const activeLive = mirrors.filter((m) => m.status === "active" && m.mode === "live");
   const activePaper = mirrors.filter((m) => m.status === "active" && m.mode === "paper");
   const simulated = mirrorExecutions.filter((e) => e.status === "simulated").length;
-  const onChain = mirrorExecutions.filter((e) => e.status === "executed").length;
+  const onChain = mirrorExecutions.filter((e) => e.status === "recorded" || e.status === "executed").length;
   const failed = mirrorExecutions.filter((e) => e.status === "failed").length;
   const latestAt =
     mirrorExecutions.length > 0
@@ -72,12 +73,12 @@ function dashboardStatusMessage(
     }
     if (failed > 0) {
       parts.push(
-        `${failed} recent live attempt${failed === 1 ? "" : "s"} failed on-chain — check USDC allowance and router approval.`,
+        `${failed} recent live attempt${failed === 1 ? "" : "s"} could not be confirmed. Check the transaction details.`,
       );
     }
   } else if (activePaper.length > 0 && simulated > 0) {
     parts.push(
-      `You have ${simulated} simulated execution${simulated === 1 ? "" : "s"} — paper mode is working. Switch a mirror to live mode when you are ready for on-chain copies.`,
+      `You have ${simulated} simulated execution${simulated === 1 ? "" : "s"} — paper mode is working. Switch a mirror to live mode when you are ready for on-chain signals.`,
     );
   } else if (mirrorExecutions.length === 0 && queue.length === 0) {
     parts.push(
@@ -92,8 +93,20 @@ function dashboardStatusMessage(
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
+function TransactionLink({ execution }: { execution: MirrorExecution }) {
+  const explorer = getExecutionChainConfig(execution.chain)?.viemChain.blockExplorers?.default.url;
+  if (!explorer || !execution.txHash) return null;
+  return (
+    <a href={`${explorer}/tx/${execution.txHash}`} target="_blank" rel="noopener noreferrer"
+      className="font-mono text-accent hover:underline">
+      {formatAddress(execution.txHash)} ↗
+    </a>
+  );
+}
+
 function statusBadgeClass(status: string): string {
   switch (status) {
+    case "recorded":
     case "executed":
       return "bg-accent/20 text-accent";
     case "failed":
@@ -343,7 +356,7 @@ function Dashboard({ address }: { address: string }) {
   ).length;
 
   const mirrorExecutions = executionsForMirrors(executions, mirrors);
-  const onChainCount = mirrorExecutions.filter((e) => e.status === "executed").length;
+  const onChainCount = mirrorExecutions.filter((e) => e.status === "recorded" || e.status === "executed").length;
   const totalPnl = mirrorExecutions.reduce((s, e) => s + e.pnlUsd, 0);
   const totalFees = mirrorExecutions.reduce((s, e) => s + e.platformFeeUsd, 0);
   const activeMirrors = mirrors.filter((m) => m.status === "active").length;
@@ -420,7 +433,7 @@ function Dashboard({ address }: { address: string }) {
         </div>
         <div className="rounded-xl border border-border bg-surface p-4 text-center">
           <p className="text-2xl font-semibold">{onChainCount}</p>
-          <p className="mt-1 text-sm text-muted">On-chain executions</p>
+          <p className="mt-1 text-sm text-muted">On-chain signals</p>
         </div>
         <div className="rounded-xl border border-border bg-surface p-4 text-center">
           <p className="text-2xl font-semibold">${totalFees.toFixed(2)}</p>
@@ -584,10 +597,10 @@ function Dashboard({ address }: { address: string }) {
 
       {mirrorExecutions.length > 0 && (
         <div className="rounded-xl border border-border bg-surface p-5">
-          <h2 className="font-semibold">Recent executions</h2>
+          <h2 className="font-semibold">Recent mirror activity</h2>
           <p className="mt-1 text-sm text-muted">
             Processed by the Cloudflare keeper cron (every 2 minutes) when the watcher detects new
-            alpha-wallet activity.
+            alpha-wallet activity. Recorded signals do not move USDC or execute swaps.
           </p>
           <ul className="mt-4 space-y-2">
             {mirrorExecutions.slice(0, 8).map((e) => (
@@ -602,11 +615,15 @@ function Dashboard({ address }: { address: string }) {
                   {formatAddress(e.alphaWallet)}
                 </Link>
                 <span className="text-muted">
-                  {e.chain} · {e.mode} · ${e.tradeUsd} trade ·{" "}
+                  {e.chain} · {e.mode}
+                  {e.status === "simulated" && <>
+                  {" · "}${e.tradeUsd} simulated trade ·{" "}
                   <span className={e.pnlUsd >= 0 ? "text-accent" : "text-red-400"}>
                     {e.pnlUsd >= 0 ? "+" : ""}${e.pnlUsd} PnL
                   </span>
+                  </>}
                 </span>
+                {e.txHash && <TransactionLink execution={e} />}
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs capitalize ${statusBadgeClass(e.status)}`}
                   title={executionStatusHelp(e.status, e.chain)}

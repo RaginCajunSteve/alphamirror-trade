@@ -44,7 +44,7 @@ export function LiveMirrorGuide() {
       <div>
         <h2 className="text-xl font-semibold">How to enable live mirroring</h2>
         <p className="mt-2 text-sm text-muted">
-          Two ways to mirror: <strong>Pro automated mirrors</strong> (paid, EVM chains with on-chain caps via MirrorRouter; a keeper submits trades) or <strong>client-signed mirrors</strong> on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC (you sign every transaction in your own wallet).
+          <strong>Pro EVM mirrors</strong> record signals on-chain. The current MirrorRouter only emits events. It cannot move USDC or execute swaps. Automated swaps require a future router deployment. For <strong>client-signed swaps</strong> on Solana, TRON, XRPL, Ethereum, Avalanche or BSC, you sign each transaction in your wallet.
         </p>
       </div>
 
@@ -159,8 +159,8 @@ export function LiveMirrorGuide() {
                 MirrorRouter (writes your caps on-chain)
               </li>
               <li>
-                Confirm <code className="text-xs text-accent">USDC approve</code> for
-                MirrorRouter (lets the keeper pull USDC within your caps only)
+                Review the <code className="text-xs text-accent">USDC approve</code> request for
+                MirrorRouter. The allowance persists until revoked and is unused by the current router.
               </li>
             </ol>
             {execChains.length > 0 && (
@@ -202,32 +202,10 @@ export function LiveMirrorGuide() {
             6
           </span>
           <div>
-            <p className="font-medium">Fund your wallet on each live chain</p>
+            <p className="font-medium">Check network fees</p>
             <p className="mt-1 text-muted">
-              Hold <strong className="text-foreground">USDC</strong> on every chain where you
-              enabled live mirroring (at least enough to cover your per-trade cap). Bridges if
-              you need to move assets:
+              You need ETH for setup gas. Recording signals requires no USDC balance.
             </p>
-            <ul className="mt-2 text-muted list-disc list-inside space-y-1">
-              <li>
-                Base:{" "}
-                <ExtLink href={LIVE_MIRROR_GUIDE_LINKS.bridges.base}>
-                  bridge.base.org
-                </ExtLink>
-              </li>
-              <li>
-                Arbitrum:{" "}
-                <ExtLink href={LIVE_MIRROR_GUIDE_LINKS.bridges.arbitrum}>
-                  bridge.arbitrum.io
-                </ExtLink>
-              </li>
-              <li>
-                Optimism:{" "}
-                <ExtLink href={LIVE_MIRROR_GUIDE_LINKS.bridges.optimism}>
-                  app.optimism.io/bridge
-                </ExtLink>
-              </li>
-            </ul>
           </div>
         </li>
 
@@ -242,10 +220,9 @@ export function LiveMirrorGuide() {
               <Link href="/dashboard" className="text-accent hover:underline">
                 dashboard
               </Link>{" "}
-              to see active mirrors, the watcher queue, and recent executions. The keeper
+              to see active mirrors, the watcher queue, and recorded signals. The keeper
               checks alpha wallets on {watchChains} every ~2 minutes. When the elite wallet
-              trades on a chain in your mirror, live mode submits a scaled on-chain copy;
-              paper mode only simulates.
+              trades on a supported chain, look for “Recorded” and the transaction link. Paper mode only simulates.
             </p>
           </div>
         </li>
@@ -261,9 +238,7 @@ export function LiveMirrorGuide() {
                 Dashboard
               </Link>
               : use <strong className="text-foreground">Pause</strong> or{" "}
-              <strong className="text-foreground">Remove</strong> on a mirror. To halt live txs
-              immediately, revoke the USDC allowance for MirrorRouter in MetaMask (Settings →
-              Security &amp; privacy → Token approvals) on each chain.
+              <strong className="text-foreground">Remove</strong> on a mirror. Separately, revoke any unused MirrorRouter USDC approvals in your wallet on each chain.
             </p>
           </div>
         </li>

@@ -43,7 +43,7 @@ export const mirrorQueueSignalSchema = z.object({
   chain: z.string().trim().min(1).max(32),
   newTransfers: z.number().int().min(1).max(1000).default(1),
   timestamp: z.string().datetime().optional(),
-  status: z.enum(["queued", "simulated", "executed", "failed"]).default("queued"),
+  status: z.enum(["queued", "simulated", "recorded", "pending_chain", "executed", "failed"]).default("queued"),
   txHash: z.string().trim().min(8).max(128).optional(),
   txType: z.string().trim().min(1).max(48).optional(),
   ledgerSeq: z.number().int().positive().optional(),

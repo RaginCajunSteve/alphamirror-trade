@@ -33,7 +33,7 @@ export default function RefundPage() {
         <p>
           After you cancel, Pro access continues until the end of the current billing period, and you
           will not be charged again. Cancelling does not revoke token allowances you granted to
-          MirrorRouter; revoke those in your wallet if you want to stop automated mirroring.
+          MirrorRouter. Revoke unused allowances separately in your wallet.
         </p>
       </section>
 

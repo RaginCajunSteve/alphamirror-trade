@@ -29,8 +29,8 @@ export const supportFaq: FaqItem[] = [
   {
     question: "What is the difference between paper and live mirroring?",
     answer: isMainnet
-      ? `Paper mode simulates trades when we detect alpha-wallet activity — no funds move. Live mode (Pro) submits on-chain transactions via your approved USDC allowances on ${execNets}, scaled to your per-trade and daily caps.`
-      : `Paper mode simulates trades when we detect alpha-wallet activity — no funds move. Live mode (Pro) submits on-chain transactions via your approved allowances on ${execNets}, scaled to your per-trade and daily caps. Stripe billing is production.`,
+      ? `Paper mode simulates trades. Live mode (Pro) records signals on ${execNets}. MirrorRouter cannot spend USDC or execute swaps.`
+      : `Paper mode simulates trades. Live mode records test signals on ${execNets}. Stripe billing is production.`,
   },
   {
     question: "How do I enable live mirroring step by step?",
@@ -59,13 +59,13 @@ export const supportFaq: FaqItem[] = [
   {
     question: "How do I stop mirroring?",
     answer:
-      "Pause mirrors in your dashboard, use Remove to delete a mirror permanently, or revoke token allowances in your wallet to stop live execution immediately.",
+      "Pause or remove mirrors in your dashboard. Revoke unused allowances separately in your wallet.",
   },
   {
     question: "Which chains does mirroring use?",
     answer: isMainnet
-      ? `The leaderboard indexes traders on ${indexChains}. Paper mirrors can simulate activity on any indexed chain. Pro automated live execution runs on ${execNets} via MirrorRouter, where you grant a USDC allowance and a keeper submits trades. Separately, client-signed swaps let you sign every transaction yourself on Solana, TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), Avalanche (Trader Joe), and BSC (PancakeSwap). Your dashboard shows per-chain execution status.`
-      : `The leaderboard indexes traders across ${indexChains}. Paper mirrors simulate on those chains. Live on-chain execution currently runs on ${execNets}. Your dashboard shows per-chain execution status.`,
+      ? `The leaderboard indexes traders on ${indexChains}. Pro mirrors record signals only on ${execNets}. You can sign swaps yourself on Solana, TRON, XRPL, Ethereum, Avalanche and BSC.`
+      : `The leaderboard indexes traders across ${indexChains}. Paper mirrors simulate trades. Live mode records signals on ${execNets}.`,
   },
   {
     question: "Is alphamirror.trade production or testnet?",
@@ -98,7 +98,7 @@ Key facts:
 - Legal: Terms https://alphamirror.trade/terms · Privacy https://alphamirror.trade/privacy · Risk Disclosure https://alphamirror.trade/risk · Billing & Cancellation https://alphamirror.trade/refund
 - Billing & invoices: billing@alphamirror.trade
 - General questions: hello@alphamirror.trade or support@alphamirror.trade
-- Users keep custody; mirroring uses wallet allowances they approve per execution network.
+- Users keep custody. Setup requests a USDC allowance but MirrorRouter only records signals and cannot spend USDC or execute swaps.
 - Not financial advice. Past performance ≠ future results.
 
 If you cannot resolve billing disputes, refunds, or account-specific issues, direct the user to email billing@alphamirror.trade with their checkout email.

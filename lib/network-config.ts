@@ -63,21 +63,23 @@ export function executionNetworkLabel(mode: NetworkMode = NETWORK_MODE): string 
 
 export function siteStatusSummary(mode: NetworkMode = NETWORK_MODE): string {
   if (mode === "testnet") {
-    return "Production site · Testnet execution on Base Sepolia";
+    return "Production site · Testnet signal recording on Base Sepolia";
   }
   const live = liveExecutionNetworksLabel(mode);
   const pending = liveExecutionSummary();
   const hasPending = pending.includes("(router pending)");
   if (hasPending && liveExecutionChainsDeployed().length > 0) {
-    return `Production site · Live execution on ${live} (${pending})`;
+    return `Production site · Signal recording on ${live} (${pending})`;
   }
-  return `Production site · Live execution on ${live}`;
+  return `Production site · Signal recording on ${live}`;
 }
 
 export function executionStatusHelp(status: string, chain?: Chain): string {
   switch (status) {
     case "simulated":
       return "Paper mode or demo — no on-chain tx";
+    case "recorded":
+      return "Signal recorded on-chain. No swap or USDC transfer occurred.";
     case "executed": {
       if (chain) {
         const cfg = getExecutionChainConfig(chain);
@@ -88,7 +90,7 @@ export function executionStatusHelp(status: string, chain?: Chain): string {
     case "failed":
       return "Keeper attempted on-chain tx but it failed";
     case "pending_chain":
-      return "Activity detected; live execution on this chain requires a deployed MirrorRouter";
+      return "Activity detected; signal recording on this chain requires a deployed MirrorRouter";
     default:
       return status;
   }
@@ -105,7 +107,7 @@ export function liveMirrorChainsLabel(chains: Chain[]): string {
 export const BASE_MAINNET_MIGRATION_STEPS = [
   "Fund keeper wallet with ≥ 0.01 ETH on Base mainnet (npm run fund:mainnet for address)",
   "npm run migrate:mainnet — deploys router, flips configs, deploys keeper + site",
-  "Smoke-test a small live mirror on Base; dashboard should show status executed",
+  "Smoke-test a small live mirror on Base; dashboard should show status recorded",
   "npm run migrate:arbitrum — deploy Arbitrum router + enable chain #2 live execution",
   "npm run migrate:optimism — deploy Optimism router + enable chain #3 live execution",
 ] as const;

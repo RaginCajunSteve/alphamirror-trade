@@ -341,7 +341,7 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
               ? `prompts setMirrorConfig + USDC on ${liveExecutionChainsWithRouter(chains).map((c) => c.label).join(", ")}`
               : "on-chain txs pending MirrorRouter deployment for selected chains"}
           </p>
-          <p>Platform fee: none currently charged. You pay network gas and DEX fees.</p>
+          <p>MirrorRouter only records signals. Setup requests USDC approval, but this router cannot spend USDC or execute swaps. Network gas applies. No platform fee is charged.</p>
           {liveExecutionChainsWithRouter(chains).map((cfg) => (
             <p key={cfg.chainKey} className="font-mono text-xs">
               {cfg.label} router: {getMirrorRouterAddressForChain(cfg.chainKey)}

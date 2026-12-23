@@ -52,7 +52,7 @@ export function RiskDisclosureContent() {
         <ul>
           <li>A wallet’s past results do not predict future results. Copied trades may execute later and at worse prices than the tracked wallet’s trades.</li>
           <li>Client-signed swaps (Solana, TRON, XRPL, Ethereum, Avalanche, BSC) are signed by you in your own wallet.</li>
-          <li>Pro automated EVM mirroring uses a USDC allowance granted to the MirrorRouter contract, and a keeper wallet submits trades when tracked wallets move. This adds smart-contract risk and keeper risk (delays, downtime, failed transactions). Revoke the allowance to stop it.</li>
+          <li>Pro EVM mirrors record signals only. The current MirrorRouter cannot spend USDC or execute swaps. Keeper transactions may fail or be delayed. Setup can request a USDC approval, which you can revoke in your wallet.</li>
           <li>Paper mirroring is simulated and does not reflect real execution, slippage, or fees.</li>
         </ul>
       </section>

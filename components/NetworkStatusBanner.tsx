@@ -32,7 +32,7 @@ export function NetworkStatusBanner({ showMigrationPlan = false }: Props) {
           {keeperWatchChainsLabel()} mainnet
         </li>
         <li>
-          <strong className="text-foreground">Live execution networks</strong>: {liveNetworks}
+          <strong className="text-foreground">Signal networks</strong>: {liveNetworks}
           {deployed.length > 0 ? (
             <ul className="mt-1 ml-4 list-none space-y-0.5">
               {deployed.map((cfg) => {
@@ -54,8 +54,7 @@ export function NetworkStatusBanner({ showMigrationPlan = false }: Props) {
           detected — no funds move.
         </li>
         <li>
-          <strong className="text-foreground">Live mirrors</strong> submit on-chain txs on{" "}
-          {liveNetworks} when your mirror includes those chains and allowances are set.
+          <strong className="text-foreground">Live mirrors</strong> record signals on {liveNetworks} without executing swaps.
         </li>
       </ul>
       {NETWORK_MODE === "testnet" && (

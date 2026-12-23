@@ -21,7 +21,7 @@ export default async function HomePage() {
           <span className="text-muted">Keep your keys.</span>
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg text-muted">
-          We surface wallets with strong historical on-chain results across {indexChains}. Copy them with free client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche &amp; BSC — you sign every transaction in your own wallet — or with Pro automated EVM mirrors, where you grant a USDC allowance and a keeper submits trades.
+          Explore wallets with strong historical results across {indexChains}. Sign your own swaps on Solana, TRON, XRPL, Ethereum, Avalanche or BSC. Pro EVM mirrors record signals on-chain without moving USDC or executing swaps.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-4">
           <Link
@@ -84,7 +84,7 @@ export default async function HomePage() {
           },
           {
             title: "Mirror",
-            body: `Client-signed swaps on Solana, TRON, XRPL, Ethereum, Avalanche & BSC: you sign every tx and keep your keys. Pro automated mirrors on EVM: you grant a USDC allowance to MirrorRouter and a keeper submits trades within your caps.`,
+            body: `You sign each swap in your wallet and keep your keys. For Pro EVM mirrors, the keeper sends signals to MirrorRouter. Automated swaps require a future router deployment.`,
           },
         ].map((item) => (
           <div key={item.title} className="rounded-2xl border border-border bg-surface p-6">
