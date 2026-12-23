@@ -48,6 +48,8 @@ export async function GET(request: NextRequest) {
       colo: request.headers.get("cf-ray"),
       leaderboardDefault: await probe(lb),
       leaderboardWithHeaders: await probe(lb, { headers: { "Accept-Encoding": "identity", "User-Agent": "alphamirror-binance-web3/1.0", Accept: "application/json" } }),
+      leaderboardViaWww: await probe(lb.replace("https://web3.binance.com", "https://www.binance.com")),
+      positionsViaWww: await probe("https://www.binance.com/bapi/defi/v3/public/wallet-direct/buw/wallet/address/pnl/active-position-list/ai?chainId=56&address=0xcaae4805b6ccccfad73fa0a118980b30bc4bbe39&offset=0", { headers: { clienttype: "web", clientversion: "1.2.0" } }),
       positions: await probe("https://web3.binance.com/bapi/defi/v3/public/wallet-direct/buw/wallet/address/pnl/active-position-list/ai?chainId=56&address=0xcaae4805b6ccccfad73fa0a118980b30bc4bbe39&offset=0", { headers: { clienttype: "web", clientversion: "1.2.0", "User-Agent": "binance-web3/1.4 (Skill)" } }),
     }, { headers: { "Cache-Control": "no-store" } });
   }
