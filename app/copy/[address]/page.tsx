@@ -12,6 +12,8 @@ import { EvmDirectDexPanel } from "@/components/EvmDirectDexPanel";
 import { TronDirectDexPanel } from "@/components/TronDirectDexPanel";
 import { isDirectDexChain, type DirectDexChain } from "@/lib/lowest-cost/evm-direct-dex";
 import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
+import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
+import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress } from "@/lib/scoring";
 import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 
@@ -116,7 +118,9 @@ export default async function CopyWalletPage({
   );
   }
 
-  const wallet = await getWalletBasicFromIndexer(address);
+  const wallet =
+    (await getWalletBasicFromIndexer(address)) ??
+    (await findBinanceBscWallet(address, await getDataContext()));
   if (!wallet) notFound();
 
   const directDexChain = wallet.chainsActive.find((c): c is DirectDexChain => isDirectDexChain(c));

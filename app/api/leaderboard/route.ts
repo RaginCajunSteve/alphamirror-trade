@@ -4,6 +4,7 @@ import { getCachedLeaderboard } from "@/lib/indexer/leaderboard-cache";
 import { getDataContext } from "@/lib/data-adapter";
 import { WATCH_CHAINS } from "@/lib/network-config";
 import type { Chain, Window } from "@/lib/types";
+import { withBinanceBscWallets } from "@/lib/indexer/binance-bsc-leaderboard";
 
 const windows: Window[] = ["30d", "90d", "180d"];
 
@@ -22,9 +23,17 @@ export async function GET(request: NextRequest) {
     bypass,
   });
 
+  // BSC discovery from the Binance Web3 on-chain leaderboard (official binance-onchain-copy-trader
+  // address source). KV-cached, 4 s timeout, and falls back to the unchanged payload on any error.
+  const ctx = await getDataContext();
+  const merged =
+    !chainFilter || chainFilter === "bsc"
+      ? await withBinanceBscWallets(data, { kv: ctx.kv, waitUntil: ctx.waitUntil })
+      : data;
+
   const payload = chainFilter
-    ? { ...data, wallets: data.wallets.filter((w) => w.chainsActive.includes(chainFilter)) }
-    : data;
+    ? { ...merged, wallets: merged.wallets.filter((w) => w.chainsActive.includes(chainFilter)) }
+    : merged;
 
   return NextResponse.json(payload, {
     headers: {

@@ -11,6 +11,10 @@ import { TronWalletView } from "@/components/TronWalletView";
 import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { chainLabels } from "@/lib/seed-data";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
+import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
+import { getBinanceHoldings } from "@/lib/indexer/binance-wallet-holdings";
+import { BinanceHoldingsCard } from "@/components/BinanceHoldingsCard";
+import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress, formatPct } from "@/lib/scoring";
 
 function formatRiskAdj(s: { riskAdjRoi: number; tradeCount: number }): string {
@@ -54,11 +58,27 @@ export default async function WalletPage({
     return (
       <div className="space-y-8">
         <SolanaWalletView address={address} />
+        <BinanceHoldingsCard
+          data={await getBinanceHoldings(address, ["solana"], await getDataContext())}
+        />
         <DisclaimerBanner compact />
       </div>
     );
   }
-  const pageData = await getWalletPageData(address);
+  let pageData = await getWalletPageData(address);
+  if (!pageData) {
+    // BSC wallets discovered from the Binance Web3 on-chain leaderboard are not stored by the indexer.
+    const binanceWallet = await findBinanceBscWallet(address, await getDataContext());
+    if (binanceWallet) {
+      pageData = {
+        wallet: binanceWallet,
+        source: "indexer-live",
+        enrichedAt: new Date().toISOString(),
+        scoredAt: null,
+        cacheStatus: "hit",
+      };
+    }
+  }
   if (!pageData) notFound();
 
   const { wallet, source, enrichedAt, scoredAt } = pageData;
@@ -75,6 +95,7 @@ export default async function WalletPage({
   const sameAcrossWindows = new Set(windows.map(fingerprint)).size === 1;
   const chainNames = chains.map((c) => chainLabels[c] ?? c).join(", ");
   const observedTrades = wallet.scores["90d"].tradeCount;
+  const binanceHoldings = await getBinanceHoldings(wallet.address, chains, await getDataContext());
 
   return (
     <div className="space-y-8">
@@ -169,6 +190,8 @@ export default async function WalletPage({
           </div>
         </div>
       )}
+
+      <BinanceHoldingsCard data={binanceHoldings} />
 
       <StrategyPlaybook strategy={wallet.strategy} />
 
