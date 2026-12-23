@@ -79,7 +79,9 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
     const workersai = createWorkersAI({ binding: this.env.AI });
 
     const result = streamText({
-      model: workersai("@cf/meta/llama-3.1-8b-instruct"),
+      // @cf/meta/llama-3.1-8b-instruct was deprecated by Workers AI on 2026-05-30 (AiError 5028),
+      // which made every support reply fail. Llama 3.3 70B fp8-fast supports function calling.
+      model: workersai("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
       system: SUPPORT_AGENT_SYSTEM_PROMPT,
       messages: await convertToModelMessages(this.messages),
       tools: {
@@ -135,7 +137,7 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
         this.ctx.waitUntil(
           this.env.DATA_KV.put("support-chat:last-error", JSON.stringify({ at: new Date().toISOString(), detail: detail.slice(0, 800) })).catch(() => {}),
         );
-        return "Support reply failed: " + detail.slice(0, 400);
+        return "Sorry, the AI assistant could not answer right now. Please email support@alphamirror.trade and we will get back to you.";
       },
     });
   }
@@ -161,12 +163,6 @@ function corsHeaders(origin: string | null): HeadersInit {
 export default {
   async fetch(request: Request, env: SupportEnv): Promise<Response> {
     const origin = request.headers.get("Origin");
-
-    // TEMP diagnostic: expose the last recorded support chat error (error class/message only, no secrets).
-    if (new URL(request.url).pathname === "/diag/support-last-error") {
-      const v = await env.DATA_KV.get("support-chat:last-error");
-      return new Response(v ?? "none", { headers: { "content-type": "application/json" } });
-    }
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
