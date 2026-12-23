@@ -53,12 +53,9 @@ const chains = {
 const defaultRpcUrls = {
   ethereum: [
     "https://ethereum.publicnode.com",
-    "https://rpc.ankr.com/eth",
-    "https://eth.llamarpc.com",
   ],
   base: [
     "https://mainnet.base.org",
-    "https://base.llamarpc.com",
     "https://base.publicnode.com",
   ],
   arbitrum: [

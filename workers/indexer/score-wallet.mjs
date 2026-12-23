@@ -45,9 +45,6 @@ const TOKEN_USD_KIND = {
   // Linea
   "0x176211869ca2b568f2a7d4ee941e073a821ee58ff": "stable",
   "0xe5d7c2a44ffddf6b295a15c148167daaaf5bb34": "weth",
-  // Blast
-  "0x4300000000000000000000000000000000000003": "stable",
-  "0x4300000000000000000000000000000000000004": "weth",
   // Optimism
   "0x0b2c639c533813f4aa9d7837caf62653d097ff85": "stable",
   "0x7f5c764cbc14f9669b88837ca1490cca17c31607": "stable",

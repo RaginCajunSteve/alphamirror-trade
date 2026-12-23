@@ -13,7 +13,6 @@ export const ETHERSCAN_CHAIN_IDS = {
   polygon: 137,
   unichain: 130,
   linea: 59144,
-  blast: 81457,
   optimism: 10,
   bsc: 56,
   avalanche: 43_114,

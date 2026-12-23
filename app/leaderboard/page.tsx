@@ -103,7 +103,9 @@ export default function LeaderboardPage() {
     const raw = params.get("window") as Window | null;
     const initial = windows.includes(raw as Window) ? (raw as Window) : "90d";
     const rawChain = params.get("chain")?.toLowerCase() ?? "all";
-    const matchedChain = chainFilters.find((f) => f.key === rawChain)?.key ?? "all";
+    const matchedChain = rawChain === "blast"
+      ? "all"
+      : (chainFilters.find((f) => f.key === rawChain)?.key ?? "all");
     setCurrentWindow(initial);
     setChainFilter(matchedChain);
     loadWindow(initial);

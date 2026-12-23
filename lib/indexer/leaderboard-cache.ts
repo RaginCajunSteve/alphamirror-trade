@@ -1,4 +1,5 @@
 import type { KvBinding } from "../data-adapter";
+import { stripRetiredWallets } from "./shared/retired-chains.mjs";
 import type { Window } from "../types";
 import type { LeaderboardResponse } from "./leaderboard";
 
@@ -15,6 +16,10 @@ type Options = {
 };
 
 type Entry = { cachedAt: number; data: LeaderboardResponse };
+
+function withoutRetiredChains(data: LeaderboardResponse): LeaderboardResponse {
+  return { ...data, wallets: stripRetiredWallets(data.wallets) };
+}
 
 function validEntry(value: unknown, window: Window): value is Entry {
   const entry = value as Partial<Entry> | null;
@@ -62,7 +67,7 @@ export async function getCachedLeaderboard(
     }
     if (validEntry(entry, window)) {
       const age = now() - entry.cachedAt;
-      if (age >= 0 && age < FRESH_MS) return { data: entry.data, status: "hit" };
+      if (age >= 0 && age < FRESH_MS) return { data: withoutRetiredChains(entry.data), status: "hit" };
       if (age >= FRESH_MS && age < TTL_SECONDS * 1000) {
         const task = refresh().then(() => {}, () => {});
         try {
@@ -70,9 +75,9 @@ export async function getCachedLeaderboard(
         } catch {
           // The refresh is already running even if the context has expired.
         }
-        return { data: entry.data, status: "stale" };
+        return { data: withoutRetiredChains(entry.data), status: "stale" };
       }
     }
   }
-  return { data: await refresh(), status: bypass ? "bypass" : "miss" };
+  return { data: withoutRetiredChains(await refresh()), status: bypass ? "bypass" : "miss" };
 }

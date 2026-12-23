@@ -1,5 +1,5 @@
 /**
- * Enable Alchemy app networks (Optimism, BSC, Avalanche, Scroll).
+ * Enable Alchemy app networks (Optimism, BSC, Avalanche, Scroll, Unichain, Linea).
  *
  *   npm run enable:alchemy-networks
  *
@@ -18,9 +18,16 @@ import { checkSpendApproval } from "../workers/ops/cost-policy.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
-const APP_ID = "ry362bjpheobfqcw";
+const APP_ID = "tvo1pikxeq20vrue";
 const ADMIN_BASE = "https://admin-api.alchemy.com/v1";
-const ADD_NETWORKS = ["OPT_MAINNET", "BNB_MAINNET", "AVAX_MAINNET", "SCROLL_MAINNET"];
+const ADD_NETWORKS = [
+  "OPT_MAINNET",
+  "BNB_MAINNET",
+  "AVAX_MAINNET",
+  "SCROLL_MAINNET",
+  "UNICHAIN_MAINNET",
+  "LINEA_MAINNET",
+];
 
 function loadEnvLocal() {
   const envPath = path.join(ROOT, ".env.local");
@@ -216,6 +223,8 @@ for (const [name, slug] of [
   ["bsc", "bnb-mainnet"],
   ["avalanche", "avax-mainnet"],
   ["scroll", "scroll-mainnet"],
+  ["unichain", "unichain-mainnet"],
+  ["linea", "linea-mainnet"],
 ]) {
   const url = `https://${slug}.g.alchemy.com/v2/${key}`;
   const res = await fetch(url, {
@@ -244,4 +253,4 @@ for (const [name, slug] of [
   if (body.error) process.exit(1);
 }
 
-console.log("Done — Optimism, BSC, Avalanche, and Scroll are active on your Alchemy app.");
+console.log("Done — Optimism, BSC, Avalanche, Scroll, Unichain, and Linea are active on your Alchemy app.");

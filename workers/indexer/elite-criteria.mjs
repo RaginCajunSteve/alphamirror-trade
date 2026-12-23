@@ -37,7 +37,6 @@ export const LEADERBOARD_CHAIN_QUOTAS = {
     scroll: 3,
     unichain: 2,
     linea: 2,
-    blast: 2,
   },
 };
 
@@ -53,7 +52,6 @@ export const CANDIDATE_CHAIN_SHARES = {
   bsc: 0.1,
   unichain: 0.04,
   linea: 0.04,
-  blast: 0.04,
 };
 
 export function qualifiesBase(score) {

@@ -3,6 +3,8 @@ import { getLeaderboard as getSeedLeaderboard, getWallet as getSeedWallet } from
 import type { Chain, EliteWallet, WalletScore, Window } from "@/lib/types";
 import { EVM_ADDRESS_RE, isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { normalizeCurveUnits, normalizeScoreStats } from "@/lib/scoring";
+import { isRetiredChain, stripRetiredChainsFromWallet, stripRetiredChainsFromWallets } from "@/lib/retired-chains";
+import { WATCH_CHAINS } from "@/lib/network-config";
 import { LEADERBOARD_KV_KEYS, MIN_CLOSED_TRADES } from "./constants";
 import { enrichWallet, type WalletEnrichment } from "./enrich";
 import {
@@ -85,7 +87,8 @@ export function normalizeWalletStats<T extends EliteWallet>(wallet: T): T {
  */
 export function sanitizeEliteWallets(wallets: EliteWallet[], window: Window): EliteWallet[] {
   const out: EliteWallet[] = [];
-  for (const wallet of wallets) {
+  for (const raw of wallets) {
+    const wallet = stripRetiredChainsFromWallet(raw);
     if (!wallet || typeof wallet.address !== "string") continue;
     const isBoundedChain = wallet.chainsActive?.includes("xrpl") || wallet.chainsActive?.includes("tron") || isXrplAddress(wallet.address) || isTronAddress(wallet.address);
     const s30 = sanitizeScore(wallet.scores["30d"], isBoundedChain);
@@ -114,7 +117,6 @@ const ZERO_CHAIN_WEIGHTS: Record<Chain, number> = {
   polygon: 0,
   unichain: 0,
   linea: 0,
-  blast: 0,
   optimism: 0,
   bsc: 0,
   avalanche: 0,
@@ -192,6 +194,7 @@ async function loadSolanaDiscoveryWallets(existingAddresses: Set<string>): Promi
           isSolanaAddress(c.address) &&
           Array.isArray(c.chains) &&
           c.chains.includes("solana") &&
+          !c.chains.every((chain) => isRetiredChain(chain)) &&
           !existingAddresses.has(c.address),
       )
       .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
@@ -286,6 +289,7 @@ async function loadEvmDiscoveryWallets(
             EVM_ADDRESS_RE.test(c.address) &&
             Array.isArray(c.chains) &&
             c.chains.includes(targetChain) &&
+            !c.chains.every((chain) => isRetiredChain(chain)) &&
             !used.has(c.address.toLowerCase()),
         )
         .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))
@@ -314,10 +318,16 @@ async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWa
         (EVM_ADDRESS_RE.test(c.address) ? c.address.toLowerCase() : c.address) === norm,
     );
     if (!row || !Array.isArray(row.chains) || row.chains.length === 0) return undefined;
-    if (isSolanaAddress(address)) return buildSolanaCandidateWallet(row, 0);
+    const supportedChains = row.chains.filter(
+      (chain) => !isRetiredChain(chain) && WATCH_CHAINS.includes(chain as Chain),
+    );
+    if (supportedChains.length === 0) return undefined;
+    if (isSolanaAddress(address)) return buildSolanaCandidateWallet({ ...row, chains: supportedChains }, 0);
     if (EVM_ADDRESS_RE.test(address)) {
-      const chain = (row.chains.find((c) => c !== "solana" && c !== "xrpl" && c !== "tron") ?? "arbitrum") as Chain;
-      return buildEvmDiscoveryWallet(row, chain, 0);
+      const chain = (supportedChains.find((c) => c !== "solana" && c !== "xrpl" && c !== "tron") ??
+        null) as Chain | null;
+      if (!chain) return undefined;
+      return buildEvmDiscoveryWallet({ ...row, chains: supportedChains }, chain, 0);
     }
     return undefined;
   } catch {
@@ -342,7 +352,9 @@ async function resolveRankedWallets(window: Window): Promise<{
     loadSolanaDiscoveryWallets(existingSet),
     loadEvmDiscoveryWallets(existingSet, sanitizedStored),
   ]);
-  const combined = [...sanitizedStored, ...evmDiscoveryWallets, ...solanaWallets].map(normalizeWalletStats);
+  const combined = stripRetiredChainsFromWallets(
+    [...sanitizedStored, ...evmDiscoveryWallets, ...solanaWallets].map(normalizeWalletStats),
+  );
 
   if (meta?.source === "indexer-live") {
     return {
@@ -442,9 +454,10 @@ export async function getWalletBasicFromIndexer(
   address: string,
 ): Promise<EliteWallet | undefined> {
   const stored = await getStoredEliteWallet(address);
-  if (stored) return normalizeWalletStats(stored);
+  if (stored) return stripRetiredChainsFromWallet(normalizeWalletStats(stored)) ?? undefined;
   const discovered = await lookupDiscoveredCandidateWallet(address);
-  return discovered ?? getSeedWallet(address);
+  const fallback = discovered ?? getSeedWallet(address);
+  return fallback ? stripRetiredChainsFromWallet(fallback) ?? undefined : undefined;
 }
 
 export async function getWalletFromIndexer(
@@ -455,11 +468,12 @@ export async function getWalletFromIndexer(
     getDataContext(),
   ]);
   if (!wallet) return undefined;
-  const normalizedWallet = normalizeWalletStats(wallet);
+  const normalizedWallet = stripRetiredChainsFromWallet(normalizeWalletStats(wallet));
+  if (!normalizedWallet) return undefined;
 
   const { data: enrichment } = await getCachedWalletEnrichment(
-    wallet.address,
-    wallet.chainsActive,
+    normalizedWallet.address,
+    normalizedWallet.chainsActive,
     {
       ...dataCtx,
       compute: enrichWallet,
@@ -478,14 +492,15 @@ export async function getWalletPageData(
     getDataContext(),
   ]);
   const rawWallet = stored ?? (await lookupDiscoveredCandidateWallet(address)) ?? getSeedWallet(address);
-  if (!rawWallet) return undefined;
-  const isXrpl = rawWallet.chainsActive?.includes("xrpl") || isXrplAddress(rawWallet.address);
+  const supportedWallet = rawWallet ? stripRetiredChainsFromWallet(rawWallet) : null;
+  if (!supportedWallet) return undefined;
+  const isXrpl = supportedWallet.chainsActive?.includes("xrpl") || isXrplAddress(supportedWallet.address);
   const wallet: EliteWallet = normalizeWalletStats({
-    ...rawWallet,
+    ...supportedWallet,
     scores: {
-      "30d": sanitizeScore(rawWallet.scores["30d"], isXrpl),
-      "90d": sanitizeScore(rawWallet.scores["90d"], isXrpl),
-      "180d": sanitizeScore(rawWallet.scores["180d"], isXrpl),
+      "30d": sanitizeScore(supportedWallet.scores["30d"], isXrpl),
+      "90d": sanitizeScore(supportedWallet.scores["90d"], isXrpl),
+      "180d": sanitizeScore(supportedWallet.scores["180d"], isXrpl),
     },
   });
 

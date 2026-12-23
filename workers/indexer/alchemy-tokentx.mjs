@@ -1,26 +1,10 @@
 import { rpcUrlsFor } from "./rpc-client.mjs";
+import { alchemyRpcUrl, markAlchemyChainDisabled } from "../../lib/indexer/shared/rpc-endpoints.mjs";
 import { DISCOVERY_ROUTERS } from "./routers.mjs";
 
-const ALCHEMY_CHAIN_SLUG = {
-  ethereum: "eth-mainnet",
-  base: "base-mainnet",
-  arbitrum: "arb-mainnet",
-  optimism: "opt-mainnet",
-  bsc: "bnb-mainnet",
-  polygon: "polygon-mainnet",
-  linea: "linea-mainnet",
-  blast: "blast-mainnet",
-  avalanche: "avax-mainnet",
-  scroll: "scroll-mainnet",
-};
-
 export function alchemyBaseUrl(chainKey, env) {
-  const apiKey = env.ALCHEMY_API_KEY?.trim();
-  if (apiKey) {
-    const slug = ALCHEMY_CHAIN_SLUG[chainKey];
-    if (!slug) return null;
-    return `https://${slug}.g.alchemy.com/v2/${apiKey}`;
-  }
+  const keyed = alchemyRpcUrl(chainKey, env);
+  if (keyed) return keyed;
 
   for (const url of rpcUrlsFor(chainKey, env)) {
     const match = url.match(/https:\/\/([^.]+)\.g\.alchemy\.com\/v2\/([^/?]+)/);
@@ -56,7 +40,8 @@ export async function alchemyChainReady(env, chainKey) {
     return true;
   } catch (err) {
     if (env.indexerBudget?.noteError(err)) throw err;
-    const disabled = /not enabled/i.test(err.message ?? "");
+    const disabled = /not enabled|HTTP 403/i.test(err.message ?? "");
+    if (disabled) markAlchemyChainDisabled(chainKey);
     readyCache.set(chainKey, !disabled);
     return !disabled;
   }
@@ -82,7 +67,7 @@ export async function alchemyAssetTransfers(baseUrl, params) {
     }),
     signal: AbortSignal.timeout(15_000),
   });
-  if (res.status === 402 || res.status === 429) throw new Error(`HTTP ${res.status}`);
+  if (res.status === 402 || res.status === 403 || res.status === 429) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
   if (body.error) throw new Error(body.error.message ?? "alchemy_getAssetTransfers failed");
   return body.result?.transfers ?? [];

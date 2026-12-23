@@ -1,5 +1,5 @@
 import { getAddress, parseAbiItem } from "viem";
-import { fetchLogsChunked, LOG_CHUNK_SIZE } from "./chunked-logs.mjs";
+import { fetchLogsChunked, LOG_CHUNK_BUDGET_SIZE } from "./chunked-logs.mjs";
 import { DISCOVERY_ROUTERS, RPC_PRIMARY_CHAINS } from "./routers.mjs";
 import { getRpcClient } from "./rpc-client.mjs";
 
@@ -29,7 +29,7 @@ function discoveryLookback(chain, env = {}) {
 
 function discoveryMaxChunks(chain, env = {}) {
   const lookback = discoveryLookback(chain, env);
-  const chunk = LOG_CHUNK_SIZE[chain] ?? 1_000n;
+  const chunk = LOG_CHUNK_BUDGET_SIZE[chain] ?? 1_000n;
   return Number((lookback / chunk) + 2n);
 }
 

@@ -77,7 +77,7 @@ export function LeaderboardTable({
                 </td>
                 <td className="px-4 py-3 text-muted">{txLabel}</td>
                 <td className="px-4 py-3 text-muted">
-                  {wallet.chainsActive.map((c) => chainLabels[c]).join(", ")}
+                  {wallet.chainsActive.map((c) => chainLabels[c] ?? c).join(", ")}
                 </td>
                 <td className="px-4 py-3">
                   <Link

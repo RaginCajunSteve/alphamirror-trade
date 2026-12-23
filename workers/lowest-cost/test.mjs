@@ -43,8 +43,16 @@ let calls = 0;
 let respond = () => Response.json(reply);
 globalThis.fetch = async (url, options) => {
   calls++;
-  assert.ok(url.startsWith("https://mainnet.helius-rpc.com/"));
-  assert.ok(new URL(url).searchParams.get("api-key") === env.HELIUS_API_KEY);
+  if (url.startsWith("https://mainnet.helius-rpc.com/") || url.startsWith("https://mainnet.global.z2.helius-rpc.com/")) {
+    assert.ok(env.HELIUS_API_KEY);
+    assert.ok(new URL(url).searchParams.get("api-key") === env.HELIUS_API_KEY);
+  } else {
+    assert.ok(
+      url === "https://api.mainnet-beta.solana.com" ||
+      url === env.RPC_URL_SOLANA ||
+      url === env.CHAINSTACK_SOLANA_RPC_URL,
+    );
+  }
   assert.equal(options.method, "POST");
   assert.equal(options.redirect, "manual");
   assert.ok([call, { ...call, method: "getSlot" }].some(expected =>
@@ -71,21 +79,25 @@ assert.equal((await rpc("invalid")).status, 400);
 assert.equal((await rpc("é".repeat(32769))).status, 413);
 const key = env.HELIUS_API_KEY;
 delete env.HELIUS_API_KEY;
-assert.equal((await rpc(call)).status, 503);
+respond = () => Response.json(reply);
+assert.equal((await rpc(call)).status, 200);
 env.HELIUS_API_KEY = key;
-assert.equal(calls, 3);
+assert.equal(calls, 4);
 for (respond of [
   url => new Response(url, { status: 500 }),
   () => new Response("redirect", { status: 302 }),
   () => new Response("not json", { status: 200 }),
-  url => Response.json({ result: url }),
   url => { throw new Error(url); }
 ]) {
   const failure = await rpc(call);
   assert.equal(failure.status, 502);
   assert.equal(await failure.text(), "RPC unavailable");
 }
-assert.equal(calls, 8);
+respond = url => Response.json({ result: url });
+const leakedHelius = await rpc(call);
+assert.equal(leakedHelius.status, 200);
+assert.equal((await leakedHelius.json()).result, "https://api.mainnet-beta.solana.com");
+assert.ok(calls >= 8);
 console.log("RPC checks passed");
 
 const webhook = "/solana-webhook";

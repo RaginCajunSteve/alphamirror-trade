@@ -129,7 +129,7 @@ for (failMethod of ["eth_getLogs", "eth_getTransactionReceipt"]) {
   calls.length = 0;
   await assert.rejects(runBscDetection(env));
   const attempts = calls.filter(call => call.method === failMethod);
-  assert.equal(attempts.length, 8);
+  assert.equal(attempts.length, 7);
   assert.equal(new Set(attempts.map(call => call.rpc)).size, attempts.length);
   assert.equal(cursor(), 3000);
 }

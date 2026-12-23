@@ -5,6 +5,7 @@
  */
 
 import { arbitrum, base, baseSepolia, mainnet, optimism } from "viem/chains";
+import { alchemyRpcUrl, uniqueRpcUrls } from "../lib/indexer/shared/rpc-endpoints.mjs";
 
 export const WATCH_CHAIN_KEYS = ["ethereum", "base", "arbitrum", "optimism"];
 
@@ -16,8 +17,8 @@ export const WATCH_VIEM_CHAINS = {
 };
 
 const DEFAULT_WATCH_RPC = {
-  ethereum: ["https://ethereum.publicnode.com", "https://rpc.ankr.com/eth"],
-  base: ["https://mainnet.base.org", "https://base.llamarpc.com"],
+  ethereum: ["https://ethereum.publicnode.com"],
+  base: ["https://mainnet.base.org"],
   arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
   optimism: ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"],
 };
@@ -29,8 +30,11 @@ export function getNetworkMode(env) {
 export function watchRpcUrls(chainKey, env) {
   const envKey = `RPC_URL_${chainKey.toUpperCase()}`;
   const override = env[envKey];
-  if (override) return [override];
-  return DEFAULT_WATCH_RPC[chainKey] ?? DEFAULT_WATCH_RPC.base;
+  return uniqueRpcUrls([
+    alchemyRpcUrl(chainKey, env),
+    override,
+    ...(DEFAULT_WATCH_RPC[chainKey] ?? DEFAULT_WATCH_RPC.base),
+  ]);
 }
 
 export function executionViemChain(env) {
@@ -43,7 +47,8 @@ export function executionRpcUrls(env) {
     (getNetworkMode(env) === "mainnet"
       ? "https://mainnet.base.org"
       : "https://sepolia.base.org");
-  return [url];
+  if (getNetworkMode(env) !== "mainnet") return [url];
+  return uniqueRpcUrls([alchemyRpcUrl("base", env), url, "https://mainnet.base.org"]);
 }
 
 export {

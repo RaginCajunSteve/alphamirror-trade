@@ -110,7 +110,7 @@ function indexerRpcUrl(chainKey, ...keys) {
 
 const scoreOnlyChains =
   process.env.INDEXER_WATCH_CHAINS ??
-  "ethereum,arbitrum,polygon,unichain,linea,blast";
+  "ethereum,arbitrum,polygon,unichain,linea";
 
 const env = {
   INDEXER_LOCAL: "1",
@@ -120,8 +120,7 @@ const env = {
   ETHERSCAN_API_KEY: localEnv.ETHERSCAN_API_KEY,
   ALCHEMY_API_KEY: localEnv.ALCHEMY_API_KEY,
   RPC_URL_ETHEREUM: indexerRpcUrl("ethereum", "RPC_URL_ETHEREUM"),
-  RPC_URL_BASE:
-    indexerRpcUrl("base", "RPC_URL_BASE", "RPC_URL") ?? "https://base-rpc.publicnode.com",
+  RPC_URL_BASE: indexerRpcUrl("base", "RPC_URL_BASE", "RPC_URL"),
   INDEXER_WATCH_CHAINS: SCORE_ONLY ? scoreOnlyChains : process.env.INDEXER_WATCH_CHAINS,
   RPC_URL_ARBITRUM: indexerRpcUrl("arbitrum", "RPC_URL_ARBITRUM"),
 };
