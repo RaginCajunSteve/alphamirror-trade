@@ -80,7 +80,7 @@ test("POST /api/ops/indexer-failover merges XRPL candidates and elite wallets wi
       archetype: "EVM trader",
       holdAvgDays: 2,
       mcapPreference: "Mid-cap",
-      chainWeights: { ethereum: 0, base: 1, arbitrum: 0, polygon: 0, unichain: 0, linea: 0, blast: 0, optimism: 0, bsc: 0, avalanche: 0, scroll: 0, xrpl: 0 },
+      chainWeights: { ethereum: 0, base: 1, arbitrum: 0, polygon: 0, unichain: 0, linea: 0, optimism: 0, bsc: 0, avalanche: 0, scroll: 0, xrpl: 0 },
       entryPatterns: [],
       confidenceScore: 0.9,
       riskScore: 4,

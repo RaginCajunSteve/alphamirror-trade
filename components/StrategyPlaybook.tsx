@@ -44,7 +44,7 @@ export function StrategyPlaybook({ strategy }: { strategy: Strategy }) {
               key={chain}
               className="rounded-full border border-border px-3 py-1 text-xs"
             >
-              {chainLabels[chain]} {formatPct(weight, 0)}
+              {chainLabels[chain] ?? chain} {formatPct(weight, 0)}
             </span>
           ))}
         </div>

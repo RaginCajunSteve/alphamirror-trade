@@ -1,5 +1,6 @@
 import type { Chain } from "@/lib/types";
 import { rpcUrlsFor, type RpcEnv } from "./rpc-client";
+import { alchemyRpcUrl, noteAlchemyHttpStatus } from "./shared/rpc-endpoints.mjs";
 
 /**
  * Empirically verified free public RPCs that support wildcard eth_getLogs (without address)
@@ -14,7 +15,6 @@ const LOG_CAPABLE_RPCS: Partial<Record<Chain, string[]>> = {
   bsc: ["https://1rpc.io/bnb", "https://bsc.drpc.org"],
   avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://1rpc.io/avax/c", "https://avalanche.drpc.org"],
   polygon: ["https://polygon.drpc.org", "https://1rpc.io/matic"],
-  blast: ["https://blast.api.pocket.network"],
   scroll: ["https://rpc.scroll.io", "https://1rpc.io/scroll"],
   linea: ["https://rpc.linea.build", "https://1rpc.io/linea"],
   unichain: ["https://mainnet.unichain.org"],
@@ -28,7 +28,6 @@ const BASIC_PUBLIC_RPCS: Partial<Record<Chain, string[]>> = {
   bsc: ["https://1rpc.io/bnb", "https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org"],
   avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://1rpc.io/avax/c", "https://avalanche-c-chain-rpc.publicnode.com"],
   polygon: ["https://polygon.drpc.org", "https://1rpc.io/matic", "https://polygon-bor-rpc.publicnode.com"],
-  blast: ["https://blast.api.pocket.network"],
   scroll: ["https://rpc.scroll.io", "https://scroll-rpc.publicnode.com"],
   linea: ["https://rpc.linea.build", "https://linea-rpc.publicnode.com"],
   unichain: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"],
@@ -48,11 +47,14 @@ export function fastRpcUrlsFor(chain: Chain, env: RpcEnv = {}, forLogs = false):
   const baseUrls = rpcUrlsFor(chain, env);
   const seen = new Set<string>();
   const out: string[] = [];
+  const alchemy = alchemyRpcUrl(chain, env);
   // Prefer any user-configured dedicated RPC (non-publicnode) first, then curated healthy RPCs
   const envCustom = baseUrls.filter((u) => u && !isAllnodesPublicNode(u) && !curated.includes(u));
-  const ordered = forLogs
-    ? [...curated, ...envCustom]
-    : [...curated, ...baseUrls];
+  const ordered = alchemy
+    ? [alchemy, ...(forLogs ? [...curated, ...envCustom] : [...curated, ...baseUrls])]
+    : forLogs
+      ? [...curated, ...envCustom]
+      : [...curated, ...baseUrls];
   for (const url of ordered) {
     if (!url || seen.has(url)) continue;
     if (forLogs && isAllnodesPublicNode(url)) continue;
@@ -64,6 +66,13 @@ export function fastRpcUrlsFor(chain: Chain, env: RpcEnv = {}, forLogs = false):
 
 function rotateUrls(chain: Chain, urls: string[]): string[] {
   if (urls.length <= 1) return urls;
+  if (urls[0]?.includes(".g.alchemy.com/")) {
+    const rest = urls.slice(1);
+    if (rest.length <= 1) return urls;
+    const idx = (rpcRoundRobin.get(chain) ?? 0) % rest.length;
+    rpcRoundRobin.set(chain, idx + 1);
+    return [urls[0], ...rest.slice(idx), ...rest.slice(0, idx)];
+  }
   const idx = (rpcRoundRobin.get(chain) ?? 0) % urls.length;
   rpcRoundRobin.set(chain, idx + 1);
   return [...urls.slice(idx), ...urls.slice(0, idx)];
@@ -84,6 +93,7 @@ function parseRetryAfterMs(header: string | null, fallbackMs: number): number {
 }
 
 async function singleJsonRpc<T>(
+  chain: Chain,
   url: string,
   method: string,
   params: unknown[],
@@ -101,6 +111,7 @@ async function singleJsonRpc<T>(
       signal: controller.signal,
     });
     if (!res.ok) {
+      noteAlchemyHttpStatus(chain, url, res.status);
       const retryAfter = res.headers.get("retry-after");
       try { await res.body?.cancel(); } catch {}
       const err = new Error(`HTTP ${res.status}`) as Error & { status?: number; retryAfter?: string | null };
@@ -139,7 +150,7 @@ export async function raceJsonRpc<T>(
   let lastErr: unknown = new Error("rpc error");
   for (const url of urls) {
     try {
-      return await singleJsonRpc<T>(url, method, params, timeoutMs);
+      return await singleJsonRpc<T>(chain, url, method, params, timeoutMs);
     } catch (err) {
       lastErr = err;
       const e = err as { status?: number; retryAfter?: string | null };
@@ -188,6 +199,7 @@ export async function batchJsonRpc(
         signal: controller.signal,
       });
       if (!res.ok) {
+        noteAlchemyHttpStatus(chain, url, res.status);
         const retryAfter = res.headers.get("retry-after");
         try { await res.body?.cancel(); } catch {}
         if (res.status === 429 && i + 1 < urls.length) {
@@ -275,8 +287,10 @@ export async function fastGetLogs(
   env: RpcEnv = {},
   timeoutMs = 3_500,
 ): Promise<{ logs: RawRpcLog[]; blocksScanned: number }> {
-  let span = toBlock >= fromBlock ? toBlock - fromBlock : BigInt(0);
-  let start = fromBlock;
+  const maxSpan = BigInt(10);
+  const cappedStart = toBlock > maxSpan && toBlock - fromBlock > maxSpan ? toBlock - maxSpan : fromBlock;
+  let start = cappedStart;
+  let span = toBlock >= start ? toBlock - start : BigInt(0);
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -293,8 +307,8 @@ export async function fastGetLogs(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (attempt < 1 && span > BigInt(45) && /range|limit|too many|exceed|timeout|1000|500|100|50|block/i.test(msg)) {
-        span = BigInt(45);
+      if (attempt < 1 && span > maxSpan && /range|limit|too many|exceed|timeout|1000|500|100|50|block/i.test(msg)) {
+        span = maxSpan;
         start = toBlock > span ? toBlock - span : BigInt(0);
         continue;
       }

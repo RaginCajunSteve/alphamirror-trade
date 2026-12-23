@@ -17,7 +17,6 @@
   ],
   "vars": {
     "NETWORK_MODE": "mainnet",
-    "RPC_URL_ETHEREUM": "https://ethereum.publicnode.com",
     "RPC_URL_BASE": "https://mainnet.base.org",
     "RPC_URL_ARBITRUM": "https://arb1.arbitrum.io/rpc",
     "RPC_URL_ARBITRUM_EXECUTION": "https://arb1.arbitrum.io/rpc",

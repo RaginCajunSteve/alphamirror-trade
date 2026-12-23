@@ -110,7 +110,7 @@ async function rpcRecentOutgoingTxHashes(chain, wallet, env, limit = 5) {
   const client = getWatchClient(chain, env);
   if (!client) return [];
   const latest = await client.getBlockNumber();
-  const lookback = chain === "optimism" ? 1_800n : 300n;
+  const lookback = 10n;
   const fromBlock = latest > lookback ? latest - lookback : 0n;
   const padded = `0x${wallet.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`;
   const logs = await client.getLogs({

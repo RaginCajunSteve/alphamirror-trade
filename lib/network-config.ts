@@ -20,7 +20,6 @@ export const WATCH_CHAINS: Chain[] = [
   "polygon",
   "unichain",
   "linea",
-  "blast",
   "optimism",
   "bsc",
   "avalanche",

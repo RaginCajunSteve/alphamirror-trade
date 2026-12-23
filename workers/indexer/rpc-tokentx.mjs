@@ -1,5 +1,5 @@
 import { parseAbiItem } from "viem";
-import { fetchLogsChunked, LOG_CHUNK_SIZE } from "./chunked-logs.mjs";
+import { fetchLogsChunked, LOG_CHUNK_BUDGET_SIZE } from "./chunked-logs.mjs";
 import { enrichTransfersWithMeta } from "./token-meta.mjs";
 import { getRpcClient } from "./rpc-client.mjs";
 
@@ -21,7 +21,7 @@ function maxChunksFor(chainKey, lookback, limits = {}) {
   if (override != null) return override;
   const preset = DEFAULT_MAX_CHUNKS[chainKey];
   if (preset != null) return preset;
-  const chunk = LOG_CHUNK_SIZE[chainKey] ?? 1_000n;
+  const chunk = LOG_CHUNK_BUDGET_SIZE[chainKey] ?? 1_000n;
   return Number((lookback / chunk) + 2n);
 }
 

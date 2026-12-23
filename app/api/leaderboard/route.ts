@@ -3,6 +3,7 @@ import { getLeaderboardFromIndexer } from "@/lib/indexer/leaderboard";
 import { getCachedLeaderboard } from "@/lib/indexer/leaderboard-cache";
 import { getDataContext } from "@/lib/data-adapter";
 import { WATCH_CHAINS } from "@/lib/network-config";
+import { isRetiredChain } from "@/lib/retired-chains";
 import type { Chain, Window } from "@/lib/types";
 import { withBinanceBscWallets } from "@/lib/indexer/binance-bsc-leaderboard";
 
@@ -12,6 +13,7 @@ export async function GET(request: NextRequest) {
   const raw = request.nextUrl.searchParams.get("window") ?? "90d";
   const window = (windows.includes(raw as Window) ? raw : "90d") as Window;
   const rawChain = request.nextUrl.searchParams.get("chain")?.toLowerCase() ?? null;
+  const retiredChain = isRetiredChain(rawChain);
   const chainFilter = rawChain && WATCH_CHAINS.includes(rawChain as Chain) ? (rawChain as Chain) : null;
 
   const bypass =
@@ -27,13 +29,17 @@ export async function GET(request: NextRequest) {
   // address source). KV-cached, 4 s timeout, and falls back to the unchanged payload on any error.
   const ctx = await getDataContext();
   const merged =
-    !chainFilter || chainFilter === "bsc"
-      ? await withBinanceBscWallets(data, { kv: ctx.kv, waitUntil: ctx.waitUntil })
-      : data;
+    retiredChain
+      ? data
+      : !chainFilter || chainFilter === "bsc"
+        ? await withBinanceBscWallets(data, { kv: ctx.kv, waitUntil: ctx.waitUntil })
+        : data;
 
-  const payload = chainFilter
-    ? { ...merged, wallets: merged.wallets.filter((w) => w.chainsActive.includes(chainFilter)) }
-    : merged;
+  const payload = retiredChain
+    ? { ...merged, wallets: [] }
+    : chainFilter
+      ? { ...merged, wallets: merged.wallets.filter((w) => w.chainsActive.includes(chainFilter)) }
+      : merged;
 
   return NextResponse.json(payload, {
     headers: {

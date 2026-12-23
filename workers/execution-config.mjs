@@ -2,6 +2,7 @@
  * Live execution chains — keeper worker mirror of lib/execution-config.ts
  */
 import { arbitrum, base, optimism } from "viem/chains";
+import { executionRpcUrls } from "../lib/indexer/shared/rpc-endpoints.mjs";
 
 export const LIVE_EXECUTION_CHAIN_KEYS = ["base", "arbitrum", "optimism"];
 
@@ -56,8 +57,8 @@ export function optimismRouterCapability(env) {
 export function executionRpcUrlsFor(chainKey, env) {
   const meta = CHAIN_META[chainKey];
   if (!meta) return [];
-  const url = env[meta.rpcVar] ?? env[`RPC_URL_${chainKey.toUpperCase()}`] ?? meta.defaultRpc;
-  return [url];
+  const configured = env[meta.rpcVar] ?? env[`RPC_URL_${chainKey.toUpperCase()}`];
+  return executionRpcUrls(chainKey, env, configured, meta.defaultRpc);
 }
 
 export function executionViemChainFor(chainKey) {

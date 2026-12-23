@@ -44,4 +44,11 @@ if (etherscanKey) {
   console.warn("ETHERSCAN_API_KEY missing from .env.local — keeper will use RPC-only watching.");
 }
 
+const alchemyKey = readEnv("ALCHEMY_API_KEY");
+if (alchemyKey) {
+  putSecret("ALCHEMY_API_KEY", alchemyKey);
+} else {
+  console.warn("ALCHEMY_API_KEY missing from .env.local — keeper will use public execution/watch RPCs until the secret is bound.");
+}
+
 console.log("Keeper secrets uploaded.");

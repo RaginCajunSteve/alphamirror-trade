@@ -12,6 +12,7 @@ import {
   RPC_PRIMARY_CHAINS,
   WATCH_CHAINS,
 } from "./routers.mjs";
+import { stripRetiredCandidate, stripRetiredChains } from "../../lib/indexer/shared/retired-chains.mjs";
 
 export {
   ALCHEMY_DISCOVERY_CHAINS,
@@ -156,12 +157,16 @@ export function mergeCandidates(...lists) {
       prev.sources.add(row.source ?? "unknown");
     }
   }
-  return [...map.values()].map((r) => ({
-    address: r.address,
-    chains: r.chains.length ? r.chains : WATCH_CHAINS,
-    lastSeen: r.lastSeen,
-    sources: [...r.sources],
-  }));
+  return [...map.values()]
+    .map((r) =>
+      stripRetiredCandidate({
+        address: r.address,
+        chains: stripRetiredChains(r.chains.length ? r.chains : WATCH_CHAINS),
+        lastSeen: r.lastSeen,
+        sources: [...r.sources],
+      }),
+    )
+    .filter(Boolean);
 }
 
 export function candidatesFromMirrors(mirrors = []) {
@@ -169,9 +174,11 @@ export function candidatesFromMirrors(mirrors = []) {
   for (const m of mirrors) {
     const addr = m.alphaWallet?.toLowerCase();
     if (!isValidWallet(addr)) continue;
+    const chains = stripRetiredChains(m.allowedChains?.length ? m.allowedChains : WATCH_CHAINS);
+    if (chains.length === 0) continue;
     rows.push({
       address: addr,
-      chains: m.allowedChains?.length ? m.allowedChains : WATCH_CHAINS,
+      chains,
       lastSeen: Math.floor(Date.now() / 1000),
       source: "mirror",
     });

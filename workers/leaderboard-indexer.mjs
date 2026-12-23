@@ -22,6 +22,7 @@ import {
   alchemyTransfersAvailable,
 } from "./indexer/alchemy-tokentx.mjs";
 import { ALCHEMY_PRIMARY_CHAINS, WATCH_CHAINS } from "./indexer/routers.mjs";
+import { isRetiredChain, stripRetiredCandidates } from "../lib/indexer/shared/retired-chains.mjs";
 import {
   BASE_RANK_BOOST,
   EXECUTION_CHAIN,
@@ -101,6 +102,7 @@ function watchChains(env) {
   let chains = raw
     ? raw.split(",").map((c) => c.trim()).filter(Boolean)
     : [...DEFAULT_WATCH_CHAINS];
+  chains = chains.filter((chain) => !isRetiredChain(chain) && DEFAULT_WATCH_CHAINS.includes(chain));
 
   const scoreOnly =
     env.INDEXER_SCORE_ONLY === "1" || env.INDEXER_SCORE_ONLY === "true";
@@ -349,6 +351,7 @@ export async function runDiscoveryOnly(kv, env) {
     kvGet(kv, "mirrors.json", []),
     kvGet(kv, KV_CANDIDATES, []),
   ]);
+  const activePrevCandidates = stripRetiredCandidates(prevCandidates);
 
   const local = env.INDEXER_LOCAL === "1" || env.INDEXER_LOCAL === "true";
   const perRouter = local ? 80 : 60;
@@ -362,7 +365,7 @@ export async function runDiscoveryOnly(kv, env) {
   const discovered = await discoverFromRouters(env, perRouter);
   const fromMirrors = candidatesFromMirrors(mirrors);
   const candidates = sampleDiverseCandidates(
-    mergeCandidates(prevCandidates, fromMirrors, discovered),
+    mergeCandidates(activePrevCandidates, fromMirrors, discovered),
     local ? 500 : 400,
   );
 
@@ -438,6 +441,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
     kvGet(kv, "mirrors.json", []),
     kvGet(kv, KV_CANDIDATES, []),
   ]);
+  const activePrevCandidates = stripRetiredCandidates(prevCandidates);
 
   // Pi17 can stay active in discovery mode without writing scores. When the
   // leaderboard is already stale, score the candidates already in KV instead of
@@ -446,7 +450,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
   const previousScoredMs = evmScoredAt(previousMeta) ? Date.parse(evmScoredAt(previousMeta)) : NaN;
   const startedMs = Date.parse(startedAt);
   const scoresStale = !Number.isFinite(previousScoredMs) || startedMs - previousScoredMs > 8 * 3600 * 1000;
-  const scoreOnly = limits.scoreOnly || (scoresStale && prevCandidates.length > 0);
+  const scoreOnly = limits.scoreOnly || (scoresStale && activePrevCandidates.length > 0);
   const modeLabel = limits.hunt
     ? "winrate-hunt"
     : scoreOnly
@@ -471,12 +475,12 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
   let candidates;
   if (scoreOnly) {
     const allowed = watchChains(env);
-    const filtered = prevCandidates.filter((row) => {
+    const filtered = activePrevCandidates.filter((row) => {
       if (SEED_PLACEHOLDER_ADDRESSES.has(row.address.toLowerCase())) return false;
       return row.chains?.some((c) => allowed.includes(c));
     });
     console.log(
-      `score-only mode — skipping discovery, ${filtered.length}/${prevCandidates.length} candidates ` +
+      `score-only mode — skipping discovery, ${filtered.length}/${activePrevCandidates.length} candidates ` +
         `(chains: ${allowed.join(",")}, baseIndexing=${baseIndexingAvailable(env)})`,
     );
     candidates = sampleDiverseCandidates(filtered, limits.maxCandidates);
@@ -484,7 +488,7 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
     const perRouter = limits.hunt ? 120 : limits.local ? 80 : 45;
     const discovered = await discoverFromRouters(env, perRouter);
     const fromMirrors = candidatesFromMirrors(mirrors);
-    const merged = mergeCandidates(prevCandidates, fromMirrors, discovered);
+    const merged = mergeCandidates(activePrevCandidates, fromMirrors, discovered);
 
     const seedCap = limits.hunt ? 100 : limits.local ? 60 : 35;
     const expandCap = limits.hunt ? 320 : limits.local ? 200 : 100;

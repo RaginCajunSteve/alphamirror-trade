@@ -3,7 +3,6 @@ import { createRpcClientFactory, DEPRIORITIZED_HOSTS } from "../../lib/indexer/s
 const DEFAULT_RPC = {
   ethereum: [
     "https://ethereum.publicnode.com",
-    "https://rpc.ankr.com/eth",
   ],
   base: [
     "https://base-rpc.publicnode.com",
@@ -16,8 +15,6 @@ const DEFAULT_RPC = {
     "https://arbitrum.publicnode.com",
   ],
   polygon: [
-    "https://polygon-rpc.com",
-    "https://polygon.llamarpc.com",
     "https://polygon-bor-rpc.publicnode.com",
   ],
   unichain: [
@@ -28,18 +25,13 @@ const DEFAULT_RPC = {
     "https://rpc.linea.build",
     "https://linea.drpc.org",
   ],
-  blast: [
-    "https://blast.api.pocket.network",
-  ],
   optimism: [
     "https://mainnet.optimism.io",
-    "https://optimism.llamarpc.com",
     "https://optimism-rpc.publicnode.com",
   ],
   bsc: [
     "https://bsc-dataseed.binance.org",
     "https://bsc-rpc.publicnode.com",
-    "https://rpc.ankr.com/bsc",
   ],
   avalanche: [
     "https://api.avax.network/ext/bc/C/rpc",

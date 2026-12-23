@@ -1,4 +1,5 @@
 import type { Chain } from "@/lib/types";
+import { isRetiredChain } from "@/lib/retired-chains";
 import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import {
   batchJsonRpc,
@@ -19,17 +20,16 @@ const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64f
  * and Avalanche's 100-block total-batch cap (2 eth_getLogs * 45 = 90 <= 100).
  */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(300),
-  base: BigInt(900),
-  arbitrum: BigInt(1_200),
-  polygon: BigInt(600),
-  unichain: BigInt(600),
-  linea: BigInt(600),
-  blast: BigInt(600),
-  optimism: BigInt(1_800),
-  bsc: BigInt(400),
-  avalanche: BigInt(400),
-  scroll: BigInt(600),
+  ethereum: BigInt(10),
+  base: BigInt(10),
+  arbitrum: BigInt(10),
+  polygon: BigInt(10),
+  unichain: BigInt(10),
+  linea: BigInt(10),
+  optimism: BigInt(10),
+  bsc: BigInt(10),
+  avalanche: BigInt(10),
+  scroll: BigInt(10),
   xrpl: BigInt(0),
   solana: BigInt(0),
   tron: BigInt(0),
@@ -189,7 +189,7 @@ async function computeEnrichment(
         try {
           const latest = await getCachedBlockNumber(chain, env, 2_500);
           const toBlock = latest > BigInt(2) ? latest - BigInt(2) : latest;
-          const fromBlock = toBlock > BigInt(45) ? toBlock - BigInt(45) : BigInt(0);
+          const fromBlock = toBlock > BigInt(10) ? toBlock - BigInt(10) : BigInt(0);
           const [txRes, transferRes, swapRecipientRes] = await batchJsonRpc(
             chain,
             [
@@ -253,6 +253,7 @@ export async function enrichWallet(
   address: string,
   chains: Chain[],
 ): Promise<WalletEnrichment> {
+  chains = chains.filter((chain) => !isRetiredChain(chain));
   if (process.env.NEXT_PHASE === "phase-production-build") {
     return {
       address,

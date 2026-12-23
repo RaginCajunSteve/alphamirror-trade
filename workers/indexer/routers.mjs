@@ -27,10 +27,6 @@ export const DISCOVERY_ROUTERS = {
     "0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24",
     "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
   ],
-  blast: [
-    "0x2626664c2603336E57B271c5C0b26F421741e481",
-    "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
-  ],
   optimism: [
     // OP Mainnet SwapRouter02 (the Ethereum SwapRouter02 address has no code on OP).
     "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -58,7 +54,6 @@ export const ETHERSCAN_CHAINS = [
   "polygon",
   "unichain",
   "linea",
-  "blast",
 ];
 export const ETHERSCAN_DISCOVERY_CHAINS = ETHERSCAN_CHAINS;
 
@@ -95,7 +90,6 @@ export const WATCH_CHAINS = [
   "polygon",
   "unichain",
   "linea",
-  "blast",
   "optimism",
   "bsc",
   "avalanche",

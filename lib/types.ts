@@ -5,7 +5,6 @@ export type Chain =
   | "polygon"
   | "unichain"
   | "linea"
-  | "blast"
   | "optimism"
   | "bsc"
   | "avalanche"

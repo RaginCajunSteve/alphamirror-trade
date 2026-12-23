@@ -10,7 +10,6 @@ var FREE_BSC_RPCS = [
   "https://bsc-rpc.publicnode.com",
   "https://bsc-dataseed1.defibit.io",
   "https://bsc.publicnode.com",
-  "https://rpc.ankr.com/bsc",
   "https://bsc-dataseed-public.bnbchain.org",
   "https://bsc.nodereal.io"
 ];
@@ -435,10 +434,22 @@ function allowedOrigin(origin) {
   }
 }
 
+function solanaFallbackRpcUrls(env) {
+  const urls = [];
+  for (const candidate of [env?.RPC_URL_SOLANA, env?.CHAINSTACK_SOLANA_RPC_URL, env?.SOLANA_RPC_URL]) {
+    const url = typeof candidate === "string" ? candidate.trim() : "";
+    if (url && !urls.includes(url)) urls.push(url);
+  }
+  if (!urls.includes("https://api.mainnet-beta.solana.com")) {
+    urls.push("https://api.mainnet-beta.solana.com");
+  }
+  return urls;
+}
+__name(solanaFallbackRpcUrls, "solanaFallbackRpcUrls");
+
 async function proxySolana(request, env) {
   if (request.method !== "POST") return new Response("POST required", { status: 405 });
   if (!allowedOrigin(request.headers.get("Origin"))) return new Response("Forbidden", { status: 403 });
-  if (!env.HELIUS_API_KEY) return new Response("Unavailable", { status: 503 });
 
   const limit = 64 * 1024;
   const tooLarge = () => new Response("Payload too large", { status: 413 });
@@ -468,14 +479,17 @@ async function proxySolana(request, env) {
   }
 
   const failure = () => new Response("RPC unavailable", { status: 502 });
-  const key = encodeURIComponent(env.HELIUS_API_KEY);
-  const endpoints = getHeliusRpcEndpoints(env);
+  const key = env.HELIUS_API_KEY ? encodeURIComponent(env.HELIUS_API_KEY) : "";
+  const endpoints = [
+    ...(env.HELIUS_API_KEY ? getHeliusRpcEndpoints(env).map((base) => ({ url: base + "/?api-key=" + key, helius: true })) : []),
+    ...solanaFallbackRpcUrls(env).map((url) => ({ url, helius: false })),
+  ];
   const serialized = JSON.stringify(payload);
   for (let i = 0; i < endpoints.length; i++) {
-    const base = endpoints[i];
+    const endpoint = endpoints[i];
     const hasFallback = i < endpoints.length - 1;
     try {
-      const upstream = await fetchWithBackoff(base + "/?api-key=" + key, {
+      const upstream = await fetchWithBackoff(endpoint.url, {
         method: "POST",
         redirect: "manual",
         headers: { "Content-Type": "application/json" },
@@ -486,10 +500,12 @@ async function proxySolana(request, env) {
       const rpc = JSON.parse(body);
       // Inspect decoded strings too, but preserve large integers in the original JSON.
       let leaked = false;
-      for (const text of [body, JSON.stringify(rpc)]) {
-        if (leaksHeliusSecret(text, env.HELIUS_API_KEY, key)) {
-          leaked = true;
-          break;
+      if (env.HELIUS_API_KEY) {
+        for (const text of [body, JSON.stringify(rpc)]) {
+          if (leaksHeliusSecret(text, env.HELIUS_API_KEY, key)) {
+            leaked = true;
+            break;
+          }
         }
       }
       if (leaked) continue;

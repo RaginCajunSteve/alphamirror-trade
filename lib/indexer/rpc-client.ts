@@ -5,10 +5,9 @@ const DEFAULT_RPC: Record<Chain, string[]> = {
   ethereum: ["https://ethereum.publicnode.com"],
   base: ["https://base.drpc.org", "https://mainnet.base.org"],
   arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
-  polygon: ["https://polygon-rpc.com", "https://polygon-bor-rpc.publicnode.com"],
+  polygon: ["https://polygon-bor-rpc.publicnode.com"],
   unichain: ["https://mainnet.unichain.org"],
   linea: ["https://rpc.linea.build"],
-  blast: ["https://blast.api.pocket.network"],
   optimism: ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"],
   bsc: ["https://bsc-dataseed.binance.org", "https://bsc-rpc.publicnode.com"],
   avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com"],
@@ -52,12 +51,15 @@ export async function getIndexerEnv(): Promise<RpcEnv> {
       RPC_URL_POLYGON: process.env.RPC_URL_POLYGON,
       RPC_URL_UNICHAIN: process.env.RPC_URL_UNICHAIN,
       RPC_URL_LINEA: process.env.RPC_URL_LINEA,
-      RPC_URL_BLAST: process.env.RPC_URL_BLAST,
       RPC_URL_OPTIMISM: process.env.RPC_URL_OPTIMISM,
       RPC_URL_BSC: process.env.RPC_URL_BSC,
       RPC_URL_AVALANCHE: process.env.RPC_URL_AVALANCHE,
       RPC_URL_SCROLL: process.env.RPC_URL_SCROLL,
       RPC_URL: process.env.RPC_URL,
+      ALCHEMY_API_KEY: process.env.ALCHEMY_API_KEY,
+      HELIUS_API_KEY: process.env.HELIUS_API_KEY,
+      RPC_URL_SOLANA: process.env.RPC_URL_SOLANA,
+      CHAINSTACK_SOLANA_RPC_URL: process.env.CHAINSTACK_SOLANA_RPC_URL,
     };
   }
 }
