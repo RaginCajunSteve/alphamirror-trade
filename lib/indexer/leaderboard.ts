@@ -2,6 +2,7 @@ import { getDataContext, readDataJson } from "@/lib/data-adapter";
 import { getLeaderboard as getSeedLeaderboard, getWallet as getSeedWallet } from "@/lib/seed-data";
 import type { Chain, EliteWallet, WalletScore, Window } from "@/lib/types";
 import { EVM_ADDRESS_RE, isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { normalizeCurveUnits, normalizeScoreStats } from "@/lib/scoring";
 import { LEADERBOARD_KV_KEYS, MIN_CLOSED_TRADES } from "./constants";
 import { enrichWallet, type WalletEnrichment } from "./enrich";
 import {
@@ -59,6 +60,26 @@ function sanitizeScore(score: WalletScore, isXrpl: boolean): WalletScore {
 }
 
 /**
+ * Fixes stat units/bounds on read so stale KV data cannot show >100% drawdown,
+ * percent-unit equity curves (100x too large), or risk-adjusted ROI inflated by a
+ * single trade with no observable drawdown.
+ */
+export function normalizeWalletStats<T extends EliteWallet>(wallet: T): T {
+  const curve = wallet.equityCurve ?? ({} as EliteWallet["equityCurve"]);
+  const windows = ["30d", "90d", "180d"] as const;
+  const scores = { ...wallet.scores };
+  const equityCurve = { ...curve };
+  for (const w of windows) {
+    const score = wallet.scores?.[w];
+    if (!score) continue;
+    const pts = normalizeCurveUnits(curve?.[w], score.roi);
+    if (curve?.[w]) equityCurve[w] = pts;
+    scores[w] = normalizeScoreStats(score, pts);
+  }
+  return { ...wallet, scores, equityCurve };
+}
+
+/**
  * Enforces leaderboard data quality invariants:
  * - XRPL rows must meet MIN_CLOSED_TRADES (>= 5) and have realistic bounded volumeUsd.
  */
@@ -74,14 +95,14 @@ export function sanitizeEliteWallets(wallets: EliteWallet[], window: Window): El
     if (isBoundedChain && activeScore.tradeCount < MIN_CLOSED_TRADES) {
       continue;
     }
-    out.push({
+    out.push(normalizeWalletStats({
       ...wallet,
       scores: {
         "30d": s30,
         "90d": s90,
         "180d": s180,
       },
-    });
+    }));
   }
   return out;
 }
@@ -125,7 +146,7 @@ function buildSolanaCandidateWallet(row: CandidateRow, idx: number): EliteWallet
   const nowMs = Date.now();
   const curve = Array.from({ length: 6 }, (_, i) => ({
     date: new Date(nowMs - (5 - i) * 86_400_000 * 15).toISOString().slice(0, 10),
-    cumulativePnlPct: Number(((baseRoi * 100 * i) / 5).toFixed(1)),
+    cumulativePnlPct: Number(((baseRoi * i) / 5).toFixed(3)),
   }));
   return {
     address,
@@ -206,7 +227,7 @@ function buildEvmDiscoveryWallet(row: CandidateRow, chain: Chain, idx: number): 
   const nowMs = Date.now();
   const curve = Array.from({ length: 6 }, (_, i) => ({
     date: new Date(nowMs - (5 - i) * 86_400_000 * 15).toISOString().slice(0, 10),
-    cumulativePnlPct: Number(((baseRoi * 100 * i) / 5).toFixed(1)),
+    cumulativePnlPct: Number(((baseRoi * i) / 5).toFixed(3)),
   }));
   const dexLabel = chain === "polygon" ? "Uniswap / QuickSwap" : "Uniswap V3";
   const chainTitle = chain.charAt(0).toUpperCase() + chain.slice(1);
@@ -321,7 +342,7 @@ async function resolveRankedWallets(window: Window): Promise<{
     loadSolanaDiscoveryWallets(existingSet),
     loadEvmDiscoveryWallets(existingSet, sanitizedStored),
   ]);
-  const combined = [...sanitizedStored, ...evmDiscoveryWallets, ...solanaWallets];
+  const combined = [...sanitizedStored, ...evmDiscoveryWallets, ...solanaWallets].map(normalizeWalletStats);
 
   if (meta?.source === "indexer-live") {
     return {
@@ -421,7 +442,7 @@ export async function getWalletBasicFromIndexer(
   address: string,
 ): Promise<EliteWallet | undefined> {
   const stored = await getStoredEliteWallet(address);
-  if (stored) return stored;
+  if (stored) return normalizeWalletStats(stored);
   const discovered = await lookupDiscoveredCandidateWallet(address);
   return discovered ?? getSeedWallet(address);
 }
@@ -434,6 +455,7 @@ export async function getWalletFromIndexer(
     getDataContext(),
   ]);
   if (!wallet) return undefined;
+  const normalizedWallet = normalizeWalletStats(wallet);
 
   const { data: enrichment } = await getCachedWalletEnrichment(
     wallet.address,
@@ -443,7 +465,7 @@ export async function getWalletFromIndexer(
       compute: enrichWallet,
     },
   );
-  return { ...wallet, enrichment };
+  return { ...normalizedWallet, enrichment };
 }
 
 /** Single-wallet page loader: reads wallet + meta + KV-cached enrichment without re-enriching the whole leaderboard. */
@@ -458,14 +480,14 @@ export async function getWalletPageData(
   const rawWallet = stored ?? (await lookupDiscoveredCandidateWallet(address)) ?? getSeedWallet(address);
   if (!rawWallet) return undefined;
   const isXrpl = rawWallet.chainsActive?.includes("xrpl") || isXrplAddress(rawWallet.address);
-  const wallet: EliteWallet = {
+  const wallet: EliteWallet = normalizeWalletStats({
     ...rawWallet,
     scores: {
       "30d": sanitizeScore(rawWallet.scores["30d"], isXrpl),
       "90d": sanitizeScore(rawWallet.scores["90d"], isXrpl),
       "180d": sanitizeScore(rawWallet.scores["180d"], isXrpl),
     },
-  };
+  });
 
   const { data: enrichment, status: cacheStatus, enrichedAt } =
     await getCachedWalletEnrichment(wallet.address, wallet.chainsActive, {

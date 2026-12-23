@@ -186,16 +186,22 @@ export function scoreTransfers(
 
   const roi = capitalDeployed > 0 ? cumulativePnlUsd / capitalDeployed : 0;
 
-  let peak = 0;
-  let maxDrawdown = 0.01;
+  // Drawdown = peak-to-trough decline of the equity index (1 + cumulative return),
+  // bounded to 0-100%. The previous peak-minus-value difference of cumulative returns
+  // could exceed 100% (e.g. 1744%) after a large spike.
+  let peakEquity = 1;
+  let maxDrawdown = 0;
   for (const point of equityPoints) {
-    peak = Math.max(peak, point.cumulativePnlPct);
-    const dd = peak - point.cumulativePnlPct;
+    const equity = 1 + point.cumulativePnlPct;
+    if (!Number.isFinite(equity)) continue;
+    peakEquity = Math.max(peakEquity, equity);
+    const dd = equity <= 0 ? 1 : (peakEquity - equity) / peakEquity;
     maxDrawdown = Math.max(maxDrawdown, dd);
   }
-  maxDrawdown = Math.max(maxDrawdown, 0.01);
+  maxDrawdown = Math.min(1, Math.max(maxDrawdown, 0.01));
 
-  const riskAdjRoi = roi / maxDrawdown;
+  // A single closed trade has no observable drawdown; don't inflate by the 1% floor.
+  const riskAdjRoi = tradeCount < 2 ? roi : roi / maxDrawdown;
 
   return {
     wallet: address,

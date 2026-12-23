@@ -15,6 +15,9 @@ function ChatPanelConnected({
 }) {
   const [sessionId] = useState(() => crypto.randomUUID());
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [connected, setConnected] = useState(false);
+  const [everConnected, setEverConnected] = useState(false);
+  const [connectTimedOut, setConnectTimedOut] = useState(false);
 
   const agent = useAgent({
     agent: "SupportAgent",
@@ -33,12 +36,43 @@ function ChatPanelConnected({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // Track the WebSocket state so a failed handshake shows an offline message
+  // instead of an input that silently does nothing.
+  useEffect(() => {
+    const sync = () => {
+      const open = agent.readyState === WebSocket.OPEN;
+      setConnected(open);
+      if (open) setEverConnected(true);
+    };
+    sync();
+    agent.addEventListener("open", sync);
+    agent.addEventListener("close", sync);
+    agent.addEventListener("error", sync);
+    const timer = window.setTimeout(() => setConnectTimedOut(true), 10_000);
+    const poll = window.setInterval(sync, 1_000);
+    return () => {
+      agent.removeEventListener("open", sync);
+      agent.removeEventListener("close", sync);
+      agent.removeEventListener("error", sync);
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+    };
+  }, [agent]);
+
+  const unavailable = !connected && (everConnected || connectTimedOut);
+
   return (
     <div className="flex h-[min(28rem,70vh)] flex-col">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <div>
           <h3 className="font-semibold">Alpha Mirror Support</h3>
-          <p className="text-xs text-muted">AI assistant · billing → billing@alphamirror.trade</p>
+          <p className="text-xs text-muted">
+            {unavailable
+              ? "Offline"
+              : connected
+                ? "AI assistant · billing → billing@alphamirror.trade"
+                : "Connecting…"}
+          </p>
         </div>
         <button onClick={onClose} className="text-muted hover:text-foreground text-sm">
           Close
@@ -68,26 +102,36 @@ function ChatPanelConnected({
         <div ref={bottomRef} />
       </div>
 
+      {unavailable && (
+        <div role="status" className="border-t border-border bg-surface px-4 py-3 text-sm text-muted">
+          Support chat is temporarily unavailable. Email{" "}
+          <a href="mailto:support@alphamirror.trade" className="text-accent underline">
+            support@alphamirror.trade
+          </a>{" "}
+          and we will get back to you.
+        </div>
+      )}
+
       <form
         className="border-t border-border p-3 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           const input = (e.currentTarget.elements.namedItem("chat") as HTMLInputElement)
             .value;
-          if (!input.trim() || status !== "ready") return;
+          if (!input.trim() || status !== "ready" || !connected) return;
           sendMessage({ text: input.trim() });
           (e.currentTarget.elements.namedItem("chat") as HTMLInputElement).value = "";
         }}
       >
         <input
           name="chat"
-          placeholder="Type your question..."
+          placeholder={unavailable ? "Chat unavailable" : "Type your question..."}
           className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
-          disabled={status !== "ready"}
+          disabled={status !== "ready" || !connected}
         />
         <button
           type="submit"
-          disabled={status !== "ready"}
+          disabled={status !== "ready" || !connected}
           className="rounded-lg bg-accent px-4 py-2 text-sm text-accent-foreground disabled:opacity-50"
         >
           Send

@@ -147,6 +147,13 @@ export default {
       return new Response("Not found", { status: 404, headers: corsHeaders(origin) });
     }
 
+    // A WebSocket upgrade is a 101 response carrying the `webSocket` handle. Rebuilding it with
+    // `new Response(...)` drops that handle (and 101 is outside the allowed 200-599 range), which
+    // made every chat handshake fail with HTTP 500. Return upgrade responses untouched.
+    if (response.status === 101 || response.webSocket) {
+      return response;
+    }
+
     const headers = new Headers(response.headers);
     for (const [k, v] of Object.entries(corsHeaders(origin))) {
       headers.set(k, v);

@@ -12,6 +12,12 @@ import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation"
 import { chainLabels } from "@/lib/seed-data";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { formatAddress, formatPct } from "@/lib/scoring";
+
+function formatRiskAdj(s: { riskAdjRoi: number; tradeCount: number }): string {
+  // Fewer than 2 closed trades: no observable drawdown, so risk-adjusted ROI is not meaningful.
+  if (!Number.isFinite(s.riskAdjRoi) || s.tradeCount < 2) return "—";
+  return `${s.riskAdjRoi.toFixed(2)}x`;
+}
 import type { Window } from "@/lib/types";
 
 export async function generateStaticParams() {
@@ -100,7 +106,7 @@ export default async function WalletPage({
           <div className="rounded-xl border border-border bg-surface p-4 sm:col-span-2 lg:col-span-3">
             <p className="text-xs text-muted">Observed history · risk-adj ROI</p>
             <p className="mt-1 text-xl font-semibold text-accent">
-              {score.riskAdjRoi.toFixed(2)}x
+              {formatRiskAdj(score)}
             </p>
             <p className="mt-1 text-xs text-muted">
               ROI {formatPct(score.roi)} · DD {formatPct(score.maxDrawdown)}
@@ -116,7 +122,7 @@ export default async function WalletPage({
             <div key={w} className="rounded-xl border border-border bg-surface p-4">
               <p className="text-xs text-muted">{w} risk-adj ROI</p>
               <p className="mt-1 text-xl font-semibold text-accent">
-                {s.riskAdjRoi.toFixed(2)}x
+                {formatRiskAdj(s)}
               </p>
               <p className="mt-1 text-xs text-muted">
                 ROI {formatPct(s.roi)} · DD {formatPct(s.maxDrawdown)}

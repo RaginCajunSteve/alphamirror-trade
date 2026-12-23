@@ -385,7 +385,8 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
     }
   }
 
-  const xamanDeepLink = `https://xaman.app/detect/xapp`;
+  // The old Xaman detect/xapp path returned 404; the Xaman site root is the live download/open page.
+  const xamanDeepLink = "https://xaman.app/";
 
   return (
     <div className="space-y-6">
