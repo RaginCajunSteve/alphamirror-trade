@@ -1,9 +1,8 @@
 import { AIChatAgent } from "@cloudflare/ai-chat";
 import { routeAgentRequest } from "agents";
 import { createWorkersAI } from "workers-ai-provider";
-import { streamText, convertToModelMessages, tool, stepCountIs } from "ai";
-import { z } from "zod";
-import { SUPPORT_AGENT_SYSTEM_PROMPT, supportFaq, BILLING_EMAIL, HELLO_EMAIL, SUPPORT_EMAIL } from "../lib/support-faq";
+import { streamText, convertToModelMessages } from "ai";
+import { SUPPORT_AGENT_SYSTEM_PROMPT } from "../lib/support-faq";
 import { enqueueSupportCase } from "./support-case-store";
 // XRPL support facts are included via SUPPORT_AGENT_SYSTEM_PROMPT and the FAQ (lib/xrpl-support-knowledge.ts).
 
@@ -84,48 +83,9 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
       model: workersai("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
       system: SUPPORT_AGENT_SYSTEM_PROMPT,
       messages: await convertToModelMessages(this.messages),
-      tools: {
-        getPricingInfo: tool({
-          description: "Return Alpha Mirror Free vs Pro plan details and pricing.",
-          inputSchema: z.object({}),
-          execute: async () => ({
-            free: {
-              price: "$0",
-              paperMirrors: 3,
-              liveMirrors: false,
-            },
-            pro: {
-              price: "$29/month",
-              platformFee: "none currently charged per trade",
-              liveMirrors: true,
-              billingEmail: BILLING_EMAIL,
-            },
-          }),
-        }),
-        getSupportContacts: tool({
-          description: "Return support email addresses for different inquiry types.",
-          inputSchema: z.object({}),
-          execute: async () => ({
-            general: HELLO_EMAIL,
-            productSupport: SUPPORT_EMAIL,
-            billing: BILLING_EMAIL,
-            website: "https://alphamirror.trade/support",
-          }),
-        }),
-        searchFaq: tool({
-          description: "Search the FAQ knowledge base by keyword.",
-          inputSchema: z.object({ query: z.string() }),
-          execute: async ({ query }) => {
-            const q = query.toLowerCase();
-            const hits = supportFaq.filter(
-              (f) =>
-                f.question.toLowerCase().includes(q) || f.answer.toLowerCase().includes(q),
-            );
-            return hits.length > 0 ? hits.slice(0, 4) : supportFaq.slice(0, 4);
-          },
-        }),
-      },
-      stopWhen: stepCountIs(5),
+      // No tools: the full FAQ, pricing, contacts and XRPL facts are already in the system prompt,
+      // and Workers AI streaming currently duplicates tool-call argument chunks (invalid JSON input),
+      // which left every tool-using reply empty.
     });
 
     this.queueChatCase();
