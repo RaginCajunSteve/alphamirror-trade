@@ -52,6 +52,8 @@ const ROUTER_BY_ENV_KEY: Record<string, `0x${string}` | undefined> = {
     .NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2 as `0x${string}` | undefined,
   NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2: process.env
     .NEXT_PUBLIC_MIRROR_ROUTER_BASE_V2 as `0x${string}` | undefined,
+  NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2: process.env
+    .NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2 as `0x${string}` | undefined,
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -90,6 +92,14 @@ export function getBaseMirrorRouterV2Address(): `0x${string}` | undefined {
   return v2;
 }
 
+/**
+ * Swap-capable Arbitrum One MirrorRouterV2, set only once it is deployed,
+ * verified on-chain, and configured. Unset today.
+ */
+export function getArbitrumMirrorRouterV2Address(): `0x${string}` | undefined {
+  return usableRouterAddress(ROUTER_BY_ENV_KEY.NEXT_PUBLIC_MIRROR_ROUTER_ARBITRUM_V2);
+}
+
 export type MirrorRouterCapability = "event-only" | "swap-v2" | "base-swap" | "none";
 
 export function getMirrorRouterCapability(chainKey: Chain): MirrorRouterCapability {
@@ -103,6 +113,7 @@ export function getMirrorRouterCapability(chainKey: Chain): MirrorRouterCapabili
     if (getMirrorRouterAddressForChain("base")) return "event-only";
     return "none";
   }
+  if (chainKey === "arbitrum" && getArbitrumMirrorRouterV2Address()) return "swap-v2";
   if (getMirrorRouterAddressForChain(chainKey)) return "event-only";
   return "none";
 }
@@ -126,6 +137,9 @@ export function getMirrorRouterAddressForChain(
   }
   if (chainKey === "base") {
     return getBaseMirrorRouterV2Address() ?? usableRouterAddress(ROUTER_BY_ENV_KEY[cfg.routerEnvKey]);
+  }
+  if (chainKey === "arbitrum") {
+    return getArbitrumMirrorRouterV2Address() ?? usableRouterAddress(ROUTER_BY_ENV_KEY[cfg.routerEnvKey]);
   }
   return usableRouterAddress(ROUTER_BY_ENV_KEY[cfg.routerEnvKey]);
 }

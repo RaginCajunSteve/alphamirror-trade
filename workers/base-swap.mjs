@@ -2,6 +2,7 @@ import { erc20Abi, getAddress, parseEventLogs, parseUnits, zeroAddress } from "v
 import artifact from "../lib/contracts/mirror-router-artifact.json" with { type: "json" };
 import { resolveAlphaTxHash } from "./etherscan-client.mjs";
 import { executeOptimismMirror } from "./optimism-swap.mjs";
+import { chainV2RouterFor, executeChainV2Mirror } from "./chain-v2-swap.mjs";
 
 export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const ALLOWANCE_HOLDER = "0x0000000000001fF3684f28c67538d4D072C22734";
@@ -47,6 +48,13 @@ export async function getBaseSwapQuote({ apiKey, routerAddress, buyToken, sellAm
 export async function executeBaseMirrorSwap({ entry, exec, routerAddress, publicClient, walletClient, apiKey, env }) {
   if (entry.chain === "optimism") {
     await executeOptimismMirror({ entry, exec, routerAddress, publicClient, walletClient, env });
+    return;
+  }
+  // Base / Arbitrum wired to their audited MirrorRouterV2: use the V2 tuple swap.
+  // V2 has no legacy executeMirror(address,address,bytes32), so never fall through to it.
+  const v2 = chainV2RouterFor(entry.chain, routerAddress, env ?? {});
+  if (v2) {
+    await executeChainV2Mirror({ chain: entry.chain, entry, exec, routerAddress: v2, publicClient, walletClient });
     return;
   }
   const alpha = getAddress(exec.alphaWallet.toLowerCase());
