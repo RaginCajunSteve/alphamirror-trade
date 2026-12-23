@@ -2,6 +2,7 @@ import { rpcUrlsFor } from "./rpc-client.mjs";
 import { markAlchemyChainDisabled } from "../../lib/indexer/shared/rpc-endpoints.mjs";
 import {
   alchemyGetAssetTransfers,
+  fillMissingBlockTimestamps,
   alchemyPaginateAssetTransfers,
   alchemyTransfersBaseUrl,
   mergeAlchemyTransfers,
@@ -63,6 +64,7 @@ export async function alchemyReadyChains(env, chains) {
 
 export async function alchemyAssetTransfers(baseUrl, params) {
   const result = await alchemyGetAssetTransfers(baseUrl, params);
+  await fillMissingBlockTimestamps(baseUrl, result.transfers);
   return result.transfers;
 }
 
@@ -112,4 +114,75 @@ export async function alchemyGetTokenTransfers(chainKey, address, limit = 200, e
     chainKey,
     limit,
   );
+}
+
+const priceCache = new Map();
+const PRICED_SYMBOLS = new Set([
+  "USDC", "USDT", "DAI", "USDBC", "USDC.E", "USD+", "LUSD", "FRAX", "CRVUSD", "USDE",
+  "WETH", "ETH", "WBTC", "BTC",
+]);
+
+/** Attach Alchemy Prices API quotes to ERC-20 rows the scorer cannot value by symbol. */
+export async function priceEvmTransfers(chainKey, rows, env = {}) {
+  const apiKey = env.ALCHEMY_API_KEY?.trim();
+  if (!apiKey || !Array.isArray(rows) || !rows.length) return rows;
+  const network = {
+    ethereum: "eth-mainnet",
+    base: "base-mainnet",
+    arbitrum: "arb-mainnet",
+    optimism: "opt-mainnet",
+    polygon: "polygon-mainnet",
+    bsc: "bnb-mainnet",
+    unichain: "unichain-mainnet",
+    linea: "linea-mainnet",
+    avalanche: "avax-mainnet",
+    scroll: "scroll-mainnet",
+  }[chainKey];
+  if (!network) return rows;
+
+  const needed = [];
+  for (const row of rows) {
+    const contract = String(row.contractAddress || "").toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(contract)) continue;
+    if (Number(row.priceUsd) > 0) continue;
+    if (PRICED_SYMBOLS.has(String(row.tokenSymbol || "").toUpperCase())) continue;
+    const key = `${network}:${contract}`;
+    if (!priceCache.has(key) && !needed.includes(contract)) needed.push(contract);
+  }
+  for (let i = 0; i < needed.length; i += 25) {
+    const chunk = needed.slice(i, i + 25);
+    try {
+      env.indexerBudget?.noteCall();
+      const res = await fetch(`https://api.g.alchemy.com/prices/v1/${apiKey}/tokens/by-address`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ addresses: chunk.map((address) => ({ network, address })) }),
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) {
+        for (const address of chunk) priceCache.set(`${network}:${address}`, 0);
+        continue;
+      }
+      const json = await res.json();
+      const got = new Set();
+      for (const item of json.data ?? []) {
+        const address = String(item.address || "").toLowerCase();
+        const usd = Number(item.prices?.find((p) => p.currency === "usd")?.value);
+        priceCache.set(`${network}:${address}`, Number.isFinite(usd) && usd > 0 ? usd : 0);
+        got.add(address);
+      }
+      for (const address of chunk) {
+        if (!got.has(address)) priceCache.set(`${network}:${address}`, 0);
+      }
+    } catch (err) {
+      if (env.indexerBudget?.noteError(err)) throw err;
+      for (const address of chunk) priceCache.set(`${network}:${address}`, 0);
+    }
+  }
+  for (const row of rows) {
+    const contract = String(row.contractAddress || "").toLowerCase();
+    const usd = priceCache.get(`${network}:${contract}`);
+    if (usd > 0 && !(Number(row.priceUsd) > 0)) row.priceUsd = usd;
+  }
+  return rows;
 }

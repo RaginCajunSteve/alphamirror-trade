@@ -149,13 +149,15 @@ export function mergeCandidates(...lists) {
           address: key,
           chains: [...new Set(row.chains ?? [])],
           lastSeen: row.lastSeen ?? 0,
-          sources: new Set([row.source ?? "unknown"]),
+          hits: row.hits ?? 0,
+          sources: new Set(row.sources ?? [row.source ?? "unknown"]),
         });
         continue;
       }
       prev.chains = [...new Set([...prev.chains, ...(row.chains ?? [])])];
       prev.lastSeen = Math.max(prev.lastSeen, row.lastSeen ?? 0);
-      prev.sources.add(row.source ?? "unknown");
+      prev.hits = Math.max(prev.hits ?? 0, row.hits ?? 0);
+      for (const src of row.sources ?? [row.source ?? "unknown"]) prev.sources.add(src);
     }
   }
   return [...map.values()]
@@ -164,6 +166,7 @@ export function mergeCandidates(...lists) {
         address: r.address,
         chains: stripRetiredChains(r.chains.length ? r.chains : WATCH_CHAINS),
         lastSeen: r.lastSeen,
+        ...(r.hits ? { hits: r.hits } : {}),
         sources: [...r.sources],
       }),
     )

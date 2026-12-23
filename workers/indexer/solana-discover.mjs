@@ -112,9 +112,18 @@ export async function priceSolanaTransfers(transfers, env = {}) {
     const batch = mints.slice(i, i + 50);
     try {
       env.indexerBudget?.noteCall();
-      const res = await fetch(`https://api.jup.ag/price/v3?ids=${batch.join(",")}`, {
-        signal: AbortSignal.timeout(8_000),
-      });
+      let res;
+      for (let attempt = 0; ; attempt++) {
+        res = await fetch(`https://api.jup.ag/price/v3?ids=${batch.join(",")}`, {
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (res.status !== 429 || attempt >= 4) break;
+        await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
+      }
+      if (res.status === 429) {
+        console.warn("solana-price: Jupiter HTTP 429");
+        continue;
+      }
       if (!res.ok) throw new Error(`Jupiter HTTP ${res.status}`);
       const body = await res.json();
       for (const [mint, quote] of Object.entries(body ?? {})) {

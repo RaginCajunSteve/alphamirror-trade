@@ -25,6 +25,14 @@ export const LEADERBOARD_CHAIN_QUOTAS = {
   min: {
     base: 4,
     polygon: 2,
+    ethereum: 1,
+    arbitrum: 1,
+    optimism: 1,
+    bsc: 1,
+    unichain: 1,
+    linea: 1,
+    avalanche: 1,
+    scroll: 1,
   },
   max: {
     base: 8,
@@ -50,7 +58,7 @@ export const CANDIDATE_CHAIN_SHARES = {
   avalanche: 0.08,
   scroll: 0.08,
   bsc: 0.1,
-  unichain: 0.04,
+  unichain: 0.08,
   linea: 0.04,
 };
 
@@ -227,7 +235,13 @@ export function sampleDiverseCandidates(
   }
 
   for (const chain of Object.keys(byChain)) {
-    byChain[chain].sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0));
+    byChain[chain].sort((a, b) => {
+      if (chain === "unichain") {
+        const hits = (b.hits ?? 0) - (a.hits ?? 0);
+        if (hits) return hits;
+      }
+      return (b.lastSeen ?? 0) - (a.lastSeen ?? 0);
+    });
   }
 
   const chainKeys = Object.keys(shares);

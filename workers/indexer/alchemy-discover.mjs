@@ -57,6 +57,65 @@ async function recentFromBlock(baseUrl, env, chain) {
   }
 }
 
+/** Chains whose router counterparties are mostly pools and other contracts. */
+const ORIGINATOR_DISCOVERY_CHAINS = new Set(["unichain"]);
+
+function isContractCode(code) {
+  if (!code || code === "0x" || code === "0x0") return false;
+  const hex = code.startsWith("0x") ? code.slice(2) : code;
+  // EIP-7702 delegation designator: 0xef0100 followed by a 20-byte address.
+  if (hex.length === 46 && hex.toLowerCase().startsWith("ef0100")) return false;
+  return hex.length > 0;
+}
+
+async function rpcBatch(baseUrl, env, calls) {
+  const out = new Array(calls.length).fill(null);
+  for (let i = 0; i < calls.length; i += 50) {
+    const chunk = calls.slice(i, i + 50);
+    const batch = chunk.map((c, id) => ({ jsonrpc: "2.0", id, method: c.method, params: c.params }));
+    let body;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      env.indexerBudget?.noteCall();
+      const res = await fetch(baseUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(batch),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.status === 429 && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 300 * 2 ** attempt));
+        continue;
+      }
+      if (!res.ok) throw new Error(`Alchemy HTTP ${res.status}`);
+      body = await res.json();
+      break;
+    }
+    if (!Array.isArray(body)) throw new Error(body?.error?.message ?? "Alchemy batch error");
+    for (const item of body) {
+      if (item && typeof item.id === "number") out[i + item.id] = item.result ?? null;
+    }
+  }
+  return out;
+}
+
+/** Map transfer rows to the account that sent each transaction, skipping contracts. */
+async function transactionOriginators(baseUrl, env, rows) {
+  const hashes = [...new Set(rows.map((r) => r.hash).filter(Boolean))];
+  const txs = await rpcBatch(baseUrl, env, hashes.map((h) => ({ method: "eth_getTransactionByHash", params: [h] })));
+  const originByHash = new Map();
+  hashes.forEach((h, i) => {
+    const from = txs[i]?.from?.toLowerCase();
+    if (from) originByHash.set(h, from);
+  });
+  const origins = [...new Set(originByHash.values())];
+  const codes = await rpcBatch(baseUrl, env, origins.map((a) => ({ method: "eth_getCode", params: [a, "latest"] })));
+  const contracts = new Set();
+  origins.forEach((a, i) => {
+    if (isContractCode(codes[i])) contracts.add(a);
+  });
+  return { originByHash, contracts };
+}
+
 function rememberTrader(found, address, chain, ts) {
   if (!isValidWallet(address)) return;
   const key = address.toLowerCase();
@@ -67,6 +126,7 @@ function rememberTrader(found, address, chain, ts) {
   };
   prev.chains.add(chain);
   prev.lastSeen = Math.max(prev.lastSeen, ts);
+  prev.hits = (prev.hits ?? 0) + 1;
   found.set(key, prev);
 }
 
@@ -99,18 +159,25 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
         const rows = await alchemyAssetTransfers(baseUrl, {
           fromBlock,
           toBlock: "latest",
-          category: ["erc20"],
+          category: ORIGINATOR_DISCOVERY_CHAINS.has(chain) ? ["erc20", "external"] : ["erc20"],
           maxCount,
           order: "desc",
           withMetadata: true,
           ...filter,
         });
 
+        let origins = null;
+        if (ORIGINATOR_DISCOVERY_CHAINS.has(chain)) {
+          origins = await transactionOriginators(baseUrl, env, rows);
+        }
         for (const row of rows) {
           const ts = transferTimestamp(row);
           if (ts && ts < cutoff) continue;
-          const trader = (filter.toAddress ? row.from : row.to)?.toLowerCase();
+          const trader = origins
+            ? origins.originByHash.get(row.hash)
+            : (filter.toAddress ? row.from : row.to)?.toLowerCase();
           if (!trader || trader === routerLower) continue;
+          if (origins?.contracts.has(trader)) continue;
           rememberTrader(found, trader, chain, ts);
           if (found.size >= target) break;
         }
@@ -122,13 +189,15 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
     await new Promise((r) => setTimeout(r, 80));
   }
 
+  const originators = ORIGINATOR_DISCOVERY_CHAINS.has(chain);
   return [...found.values()]
-    .sort((a, b) => b.lastSeen - a.lastSeen)
+    .sort((a, b) => (originators ? (b.hits ?? 0) - (a.hits ?? 0) : 0) || b.lastSeen - a.lastSeen)
     .slice(0, perRouter * 6)
     .map((r) => ({
       address: r.address,
       chains: [...r.chains],
       lastSeen: r.lastSeen,
-      source: "alchemy-router-discovery",
+      ...(r.hits ? { hits: r.hits } : {}),
+      source: ORIGINATOR_DISCOVERY_CHAINS.has(chain) ? "alchemy-router-originator" : "alchemy-router-discovery",
     }));
 }
