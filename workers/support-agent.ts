@@ -62,6 +62,20 @@ export class SupportAgent extends AIChatAgent<SupportEnv> {
   }
 
   async onChatMessage() {
+    try {
+      return await this.generateReply();
+    } catch (err) {
+      // Surface the failure class for diagnostics (no secrets in these messages).
+      const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      console.error("support chat generation failed", detail);
+      try {
+        await this.env.DATA_KV.put("support-chat:last-error", JSON.stringify({ at: new Date().toISOString(), detail: detail.slice(0, 500) }));
+      } catch {}
+      throw err;
+    }
+  }
+
+  private async generateReply() {
     const workersai = createWorkersAI({ binding: this.env.AI });
 
     const result = streamText({
