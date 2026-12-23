@@ -136,7 +136,7 @@ export default async function CopyWalletPage({
       {directDexChain && (
         <EvmDirectDexPanel alphaAddress={wallet.address} chain={directDexChain} />
       )}
-      <MirrorConfigForm alphaWallet={wallet.address} />
+      <MirrorConfigForm alphaWallet={wallet.address} isBscTarget={wallet.chainsActive.includes("bsc")} />
       <LiveMirrorGuide />
     </div>
     <LegalNotice action="connecting your wallet or signing a transaction" />

@@ -3,6 +3,7 @@
 import { WalletGate } from "@/components/WalletGate";
 import { solanaWallet, useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import React, { useEffect, useState, useCallback } from 'react';
+import { useAccount } from 'wagmi';
 import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import {
   fetchSolanaWalletOverview,
@@ -49,6 +50,7 @@ export function UnifiedLiveMirrors({ userId, walletProvider }: PanelProps) {
 }
 
 function LivePanel({ userId, walletProvider }: PanelProps) {
+  const { connector } = useAccount();
   const [pendings, setPendings] = useState<PendingMirror[]>([]);
   const [solanaMirrors, setSolanaMirrors] = useState<SolanaMirror[]>([]);
   const [loading, setLoading] = useState(false);
@@ -255,11 +257,18 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
       const chain = (p.chain || '').toLowerCase();
       if (chain === 'bsc' || chain === 'bnb') {
         let prov = walletProvider;
+        if (!prov && connector) {
+          try {
+            prov = await connector.getProvider() as Eip1193Provider;
+          } catch {
+            // Fall through to an injected provider when the connector is unavailable.
+          }
+        }
         if (!prov && (window as WalletWindow).ethereum) prov = (window as WalletWindow).ethereum;
         if (!prov) throw new Error('Connect an EVM wallet (MetaMask) for BSC mirror');
         const ethersMod = await import('ethers');
         const provider = new ethersMod.BrowserProvider(prov as Eip1193Provider);
-        const tx = await executeBscClientMirror(p, provider);
+        const tx = await executeBscClientMirror(p, provider, prov as Eip1193Provider);
         alert(`BSC mirror sent: ${tx}`);
       } else {
         const solWallet = (walletProvider as SolanaWallet | undefined)?.signTransaction

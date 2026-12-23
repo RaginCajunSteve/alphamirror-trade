@@ -5,6 +5,7 @@
 import { walletFetch } from "../wallet-auth-client";
 import { ethers } from 'ethers';
 import type { PendingMirror, WalletWindow } from './types';
+import { switchToBscForTarget, type Eip1193Provider } from '../bsc-wallet-switch';
 
 const PANCAKE_V2_ROUTER = '0x10ed43c718714eb63d5aa57b78b54704e256024e';
 const WBNB = '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c';
@@ -15,17 +16,16 @@ export async function getPendingBscMirrors(userId: string) {
   return data.pending || [];
 }
 
-export async function executeBscClientMirror(pending: PendingMirror, provider: ethers.BrowserProvider): Promise<string> {
+export async function executeBscClientMirror(pending: PendingMirror, provider: ethers.BrowserProvider, connectedProvider?: Eip1193Provider): Promise<string> {
+  const walletProvider = connectedProvider ?? (window as WalletWindow).ethereum;
+  if (walletProvider?.request) {
+    await switchToBscForTarget(walletProvider as Eip1193Provider, true);
+  }
   const signer = await provider.getSigner();
   const userAddress = await signer.getAddress();
 
   const network = await provider.getNetwork();
-  if (network.chainId !== BigInt(56)) {
-    await (window as WalletWindow).ethereum?.request?.({
-      method: 'wallet_switchEthereumChain',
-      params: [{ chainId: '0x38' }],
-    });
-  }
+  if (network.chainId !== BigInt(56)) throw new Error('Switch your wallet to BNB Smart Chain to continue.');
 
   const routerAddr = pending.router || PANCAKE_V2_ROUTER;
   const router = new ethers.Contract(routerAddr, PANCAKE_ROUTER_ABI, signer);

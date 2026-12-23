@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ConnectSolana, WalletGate } from "@/components/WalletGate";
 import { EvmWalletPicker } from "@/components/WalletConnectButton";
@@ -28,10 +28,25 @@ import { liveExecutionNetworksLabel } from "@/lib/network-config";
 import type { ExecutionChainConfig } from "@/lib/execution-config";
 import { isXrplAddress } from "@/lib/validation";
 import { DisclaimerBanner } from "./DisclaimerBanner";
+import { switchToBscForTarget } from "@/lib/bsc-wallet-switch";
 
 const ALL_CHAINS: Chain[] = WATCH_CHAINS;
 
-export function MirrorConfigForm({ alphaWallet }: { alphaWallet: string }) {
+export function MirrorConfigForm({ alphaWallet, isBscTarget = false }: { alphaWallet: string; isBscTarget?: boolean }) {
+  const { connector, isConnected } = useAccount();
+  const bscSwitchAttempted = useRef(false);
+  useEffect(() => {
+    if (!isConnected) {
+      bscSwitchAttempted.current = false;
+      return;
+    }
+    if (!isBscTarget || !connector || bscSwitchAttempted.current) return;
+    bscSwitchAttempted.current = true;
+    void connector.getProvider().then((provider) =>
+      switchToBscForTarget(provider as Parameters<typeof switchToBscForTarget>[0], true),
+    ).catch(() => undefined);
+  }, [connector, isBscTarget, isConnected]);
+
   const address = useWalletAddress();
   if (!address) {
     return (
