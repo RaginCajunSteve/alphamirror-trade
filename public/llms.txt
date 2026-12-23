@@ -1,0 +1,24 @@
+# Alpha Mirror
+
+> Alpha Mirror (https://alphamirror.trade) ranks historical on-chain wallet performance and lets users mirror DEX swaps in paper mode or, on supported networks, live mode. Users keep custody of their funds. Not financial advice.
+
+## Pages
+- [Home](https://alphamirror.trade/): Product overview.
+- [Leaderboard](https://alphamirror.trade/leaderboard): Historical on-chain wallet rankings by chain.
+- [How it works](https://alphamirror.trade/how-it-works): Paper and live mirroring explained.
+- [Pricing](https://alphamirror.trade/pricing): Free and Pro plans.
+- [Support](https://alphamirror.trade/support): FAQ and support chat.
+- [Status](https://alphamirror.trade/status): Service status.
+
+## XRPL
+- XRPL copy trades are non-custodial and client-signed with Crossmark, GemWallet, or Xaman using native OfferCreate transactions on the XRPL DEX.
+- Official XRP Ledger documentation index: [xrpl.org llms.txt](https://xrpl.org/llms.txt)
+- XRPL reserves: [reserves](https://xrpl.org/docs/concepts/accounts/reserves)
+- XRPL trust lines: [trust lines](https://xrpl.org/docs/concepts/tokens/fungible-tokens/trust-lines-and-issuing)
+- XRPL DEX: [decentralized exchange](https://xrpl.org/docs/concepts/tokens/decentralized-exchange)
+
+## Legal
+- [Terms of Service](https://alphamirror.trade/terms)
+- [Privacy Policy](https://alphamirror.trade/privacy)
+- [Risk Disclosure](https://alphamirror.trade/risk)
+- [Billing & Cancellation](https://alphamirror.trade/refund)

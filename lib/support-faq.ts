@@ -5,6 +5,7 @@ import {
   liveExecutionNetworksLabel,
   siteStatusSummary,
 } from "./network-config";
+import { xrplSupportFaq, xrplSupportFactsPlainText } from "./xrpl-support-knowledge";
 
 export const HELLO_EMAIL = "hello@alphamirror.trade";
 export const SUPPORT_EMAIL = "support@alphamirror.trade";
@@ -72,6 +73,7 @@ export const supportFaq: FaqItem[] = [
       ? `The website, support, and Stripe Pro billing ($29/mo) are production. Live on-chain mirroring uses real funds on ${execNets}. Paper mode is always simulated.`
       : `${siteStatusSummary()}. Paper mode is always simulated and costs nothing beyond your plan.`,
   },
+  ...xrplSupportFaq,
 ];
 
 export function faqPlainText(): string {
@@ -107,4 +109,7 @@ Live mirroring setup (share when users ask how to go live):
 ${liveMirrorGuidePlainText()}
 
 FAQ:
-${faqPlainText()}`;
+${faqPlainText()}
+
+XRPL facts (use when users ask about XRPL / XRP Ledger wallets, trust lines, reserves, or XRPL DEX copy trades):
+${xrplSupportFactsPlainText()}`;

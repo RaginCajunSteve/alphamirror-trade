@@ -5,6 +5,7 @@ import { streamText, convertToModelMessages, tool, stepCountIs } from "ai";
 import { z } from "zod";
 import { SUPPORT_AGENT_SYSTEM_PROMPT, supportFaq, BILLING_EMAIL, HELLO_EMAIL, SUPPORT_EMAIL } from "../lib/support-faq";
 import { enqueueSupportCase } from "./support-case-store";
+// XRPL support facts are included via SUPPORT_AGENT_SYSTEM_PROMPT and the FAQ (lib/xrpl-support-knowledge.ts).
 
 export type SupportEnv = {
   AI: Ai;

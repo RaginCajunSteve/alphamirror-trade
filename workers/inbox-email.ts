@@ -1,4 +1,5 @@
 import { faqPlainText, HELLO_EMAIL, SUPPORT_EMAIL } from "../lib/support-faq";
+import { xrplSupportFactsPlainText } from "../lib/xrpl-support-knowledge";
 import { enqueueSupportCase } from "./support-case-store";
 
 const FORWARD_TO = "steven.comeau@lightningcomms.net";
@@ -64,6 +65,9 @@ async function aiSupportDraft(env: Env, userMessage: string): Promise<string> {
     "",
     "FAQ reference:",
     faqPlainText(),
+    "",
+    "XRPL facts:",
+    xrplSupportFactsPlainText(),
   ].join("\n");
 
   const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {

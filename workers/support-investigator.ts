@@ -1,4 +1,5 @@
 import { faqPlainText } from "../lib/support-faq";
+import { xrplSupportFactsPlainText } from "../lib/xrpl-support-knowledge";
 import type { SupportCase, SupportInvestigation } from "../lib/support-cases";
 
 type Kv = {
@@ -100,6 +101,9 @@ export async function investigateSupportCase(
     "",
     "FAQ:",
     faqPlainText(),
+    "",
+    "XRPL facts:",
+    xrplSupportFactsPlainText(),
   ].join("\n");
 
   const user = [
