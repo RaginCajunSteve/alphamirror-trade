@@ -12,6 +12,7 @@ const windows: Window[] = ["30d", "90d", "180d"];
 const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
   { key: "all", label: "All chains" },
   { key: "solana", label: "Solana" },
+  { key: "tron", label: "TRON" },
   { key: "xrpl", label: "XRPL" },
   { key: "base", label: "Base" },
   { key: "ethereum", label: "Ethereum" },

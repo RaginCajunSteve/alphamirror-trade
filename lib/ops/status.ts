@@ -98,7 +98,7 @@ export async function getDetailedPublicStatus(): Promise<HonestPublicStatus> {
       } | null;
       const wallets = cached?.data?.wallets ?? [];
       const evmWallets = wallets.filter(
-        (w) => Array.isArray(w.chainsActive) && w.chainsActive.some((c) => c !== "xrpl" && c !== "solana"),
+        (w) => Array.isArray(w.chainsActive) && w.chainsActive.some((c) => c !== "xrpl" && c !== "solana" && c !== "tron"),
       );
       if (evmWallets.length > 0) {
         const errored = evmWallets.filter((w) => (w.enrichment?.swapErrors?.length ?? 0) > 0).length;

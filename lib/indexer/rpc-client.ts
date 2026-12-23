@@ -15,6 +15,7 @@ const DEFAULT_RPC: Record<Chain, string[]> = {
   scroll: ["https://rpc.scroll.io", "https://scroll-rpc.publicnode.com"],
   xrpl: [],
   solana: [],
+  tron: [],
 };
 
 export type RpcEnv = Record<string, string | undefined>;

@@ -4,15 +4,20 @@ import type { Chain } from "./types";
 export const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 export const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 export const XRPL_ADDRESS_RE = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
-export const ALPHA_WALLET_RE = /^(?:0x[0-9a-fA-F]{40}|r[1-9A-HJ-NP-Za-km-z]{24,34}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+export const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+export const ALPHA_WALLET_RE = /^(?:0x[0-9a-fA-F]{40}|r[1-9A-HJ-NP-Za-km-z]{24,34}|T[1-9A-HJ-NP-Za-km-z]{33}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
 
 export function isXrplAddress(address: string): boolean {
   return XRPL_ADDRESS_RE.test(address.trim());
 }
 
+export function isTronAddress(address: string): boolean {
+  return TRON_ADDRESS_RE.test(address.trim());
+}
+
 export function isSolanaAddress(address: string): boolean {
   const trimmed = address.trim();
-  return SOLANA_ADDRESS_RE.test(trimmed) && !XRPL_ADDRESS_RE.test(trimmed);
+  return SOLANA_ADDRESS_RE.test(trimmed) && !XRPL_ADDRESS_RE.test(trimmed) && !TRON_ADDRESS_RE.test(trimmed);
 }
 
 const mirrorId = z.string().trim().min(1);

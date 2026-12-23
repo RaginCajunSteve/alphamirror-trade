@@ -10,7 +10,7 @@ import {
 } from "@/lib/indexer/shared/failover-state.mjs";
 import type { LeaderboardEliteStore, LeaderboardMeta } from "@/lib/indexer/storage";
 import type { EliteWallet, Window } from "@/lib/types";
-import { EVM_ADDRESS_RE, SOLANA_ADDRESS_RE, XRPL_ADDRESS_RE } from "@/lib/validation";
+import { EVM_ADDRESS_RE, SOLANA_ADDRESS_RE, TRON_ADDRESS_RE, XRPL_ADDRESS_RE } from "@/lib/validation";
 import { isOpsAdmin } from "@/lib/wallet-auth";
 
 const candidateSchema = z.object({
@@ -18,6 +18,7 @@ const candidateSchema = z.object({
     z.string().regex(EVM_ADDRESS_RE),
     z.string().regex(SOLANA_ADDRESS_RE),
     z.string().regex(XRPL_ADDRESS_RE),
+    z.string().regex(TRON_ADDRESS_RE),
   ]),
   chains: z.array(z.string().trim().min(1)).min(1).max(10),
   lastSeen: z.number().optional(),
@@ -48,7 +49,7 @@ const payloadSchema = z.object({
       swapErrors: z.array(z.string()),
     }),
   })).max(100).optional(),
-  mode: z.enum(["discovery", "full", "smoke", "xrpl"]).default("discovery"),
+  mode: z.enum(["discovery", "full", "smoke", "xrpl", "tron"]).default("discovery"),
   reason: z.string().max(240).optional(),
   stats: z.record(z.string(), z.unknown()).optional(),
 });
@@ -144,7 +145,7 @@ export async function POST(request: Request) {
   }
   if (elite) {
     const scoredAt = elite.scoredAt ?? new Date().toISOString();
-    const shouldMerge = Boolean(mergeElite) || mode === "xrpl";
+    const shouldMerge = Boolean(mergeElite) || mode === "xrpl" || mode === "tron";
     const windows: Window[] = ["30d", "90d", "180d"];
     const nextByWindow: Record<Window, EliteWallet[]> = {
       "30d": [],

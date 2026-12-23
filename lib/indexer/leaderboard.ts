@@ -1,7 +1,7 @@
 import { getDataContext, readDataJson } from "@/lib/data-adapter";
 import { getLeaderboard as getSeedLeaderboard, getWallet as getSeedWallet } from "@/lib/seed-data";
 import type { Chain, EliteWallet, WalletScore, Window } from "@/lib/types";
-import { EVM_ADDRESS_RE, isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { EVM_ADDRESS_RE, isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { LEADERBOARD_KV_KEYS, MIN_CLOSED_TRADES } from "./constants";
 import { enrichWallet, type WalletEnrichment } from "./enrich";
 import {
@@ -66,12 +66,12 @@ export function sanitizeEliteWallets(wallets: EliteWallet[], window: Window): El
   const out: EliteWallet[] = [];
   for (const wallet of wallets) {
     if (!wallet || typeof wallet.address !== "string") continue;
-    const isXrpl = wallet.chainsActive?.includes("xrpl") || isXrplAddress(wallet.address);
-    const s30 = sanitizeScore(wallet.scores["30d"], isXrpl);
-    const s90 = sanitizeScore(wallet.scores["90d"], isXrpl);
-    const s180 = sanitizeScore(wallet.scores["180d"], isXrpl);
+    const isBoundedChain = wallet.chainsActive?.includes("xrpl") || wallet.chainsActive?.includes("tron") || isXrplAddress(wallet.address) || isTronAddress(wallet.address);
+    const s30 = sanitizeScore(wallet.scores["30d"], isBoundedChain);
+    const s90 = sanitizeScore(wallet.scores["90d"], isBoundedChain);
+    const s180 = sanitizeScore(wallet.scores["180d"], isBoundedChain);
     const activeScore = window === "30d" ? s30 : window === "180d" ? s180 : s90;
-    if (isXrpl && activeScore.tradeCount < MIN_CLOSED_TRADES) {
+    if (isBoundedChain && activeScore.tradeCount < MIN_CLOSED_TRADES) {
       continue;
     }
     out.push({
@@ -100,6 +100,7 @@ const ZERO_CHAIN_WEIGHTS: Record<Chain, number> = {
   scroll: 0,
   xrpl: 0,
   solana: 0,
+  tron: 0,
 };
 
 function buildSolanaCandidateWallet(row: CandidateRow, idx: number): EliteWallet {
@@ -294,7 +295,7 @@ async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWa
     if (!row || !Array.isArray(row.chains) || row.chains.length === 0) return undefined;
     if (isSolanaAddress(address)) return buildSolanaCandidateWallet(row, 0);
     if (EVM_ADDRESS_RE.test(address)) {
-      const chain = (row.chains.find((c) => c !== "solana" && c !== "xrpl") ?? "arbitrum") as Chain;
+      const chain = (row.chains.find((c) => c !== "solana" && c !== "xrpl" && c !== "tron") ?? "arbitrum") as Chain;
       return buildEvmDiscoveryWallet(row, chain, 0);
     }
     return undefined;
@@ -373,9 +374,10 @@ export async function getLeaderboardFromIndexer(
     wallets.map(async (wallet, idx) => {
       const isNonEvmWallet =
         wallet.chainsActive.length === 0 ||
-        wallet.chainsActive.every((c) => c === "xrpl" || c === "solana") ||
+        wallet.chainsActive.every((c) => c === "xrpl" || c === "solana" || c === "tron") ||
         isXrplAddress(wallet.address) ||
-        isSolanaAddress(wallet.address);
+        isSolanaAddress(wallet.address) ||
+        isTronAddress(wallet.address);
       if (isNonEvmWallet) {
         const { data: enrichment } = await getCachedWalletEnrichment(
           wallet.address,

@@ -27,6 +27,7 @@ export const WATCH_CHAINS: Chain[] = [
   "scroll",
   "xrpl",
   "solana",
+  "tron",
 ];
 
 /** Keeper cron polls alpha-wallet activity on these chains (subset of WATCH_CHAINS). */

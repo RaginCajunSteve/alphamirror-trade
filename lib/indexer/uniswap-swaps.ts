@@ -1,5 +1,5 @@
 import type { Chain } from "@/lib/types";
-import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { fastGetLogs, padAddressTopic, raceJsonRpc, type RawRpcLog } from "./fast-rpc";
 import type { RpcEnv } from "./rpc-client";
 
@@ -21,6 +21,7 @@ const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
   scroll: BigInt(1_000),
   xrpl: BigInt(0),
   solana: BigInt(0),
+  tron: BigInt(0),
 };
 
 function dedupeLogs(logs: RawRpcLog[]): RawRpcLog[] {
@@ -48,7 +49,7 @@ export async function detectUniswapV3Swaps(
 ): Promise<DexSwapActivity[]> {
   return Promise.all(
     chains.map(async (chain): Promise<DexSwapActivity> => {
-      if (chain === "xrpl" || chain === "solana" || isXrplAddress(address) || isSolanaAddress(address)) {
+      if (chain === "xrpl" || chain === "solana" || chain === "tron" || isXrplAddress(address) || isSolanaAddress(address) || isTronAddress(address)) {
         return { chain, dexSwaps: null, blocksScanned: 0 };
       }
 

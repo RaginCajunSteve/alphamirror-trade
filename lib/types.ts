@@ -11,7 +11,8 @@ export type Chain =
   | "avalanche"
   | "scroll"
   | "xrpl"
-  | "solana";
+  | "solana"
+  | "tron";
 export type Window = "30d" | "90d" | "180d";
 export type MirrorMode = "paper" | "live";
 export type MirrorStatus = "active" | "paused";

@@ -1,0 +1,283 @@
+const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+
+export const TRONGRID_BASE = "https://api.trongrid.io";
+export const TRON_PUBLICNODE_BASE = "https://tron-rpc.publicnode.com";
+export const SUNSWAP_V2_ROUTER = "TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax";
+export const SUNSWAP_V3_ROUTER = "TCFNp179Lg46D16zKoumd4Poa2WFFdtqYj";
+export const SUNPUMP_ROUTER = "TTfvyrAz86hbZk5iDpKD78pqLGgi8C7AAw";
+export const TRON_ZERO_ADDRESS = "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb";
+
+export interface TronTokenInfo {
+  symbol: string;
+  name: string;
+  address: string; // "TRX" for native or Base58Check T... contract
+  wrappedAddress: string; // WTRX for TRX, else contract
+  decimals: number;
+  isNative?: boolean;
+}
+
+export const TRON_TOKENS: Record<string, TronTokenInfo> = {
+  TRX: {
+    symbol: "TRX",
+    name: "TRON",
+    address: "TRX",
+    wrappedAddress: "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR",
+    decimals: 6,
+    isNative: true,
+  },
+  WTRX: {
+    symbol: "WTRX",
+    name: "Wrapped TRX",
+    address: "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR",
+    wrappedAddress: "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR",
+    decimals: 6,
+  },
+  USDT: {
+    symbol: "USDT",
+    name: "Tether USD",
+    address: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+    wrappedAddress: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+    decimals: 6,
+  },
+  USDD: {
+    symbol: "USDD",
+    name: "Decentralized USD",
+    address: "TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn",
+    wrappedAddress: "TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn",
+    decimals: 18,
+  },
+  JST: {
+    symbol: "JST",
+    name: "JUST",
+    address: "TCFLL5dx5ZJdKnWuesXxi1VPwjLVmWZZy9",
+    wrappedAddress: "TCFLL5dx5ZJdKnWuesXxi1VPwjLVmWZZy9",
+    decimals: 18,
+  },
+  SUN: {
+    symbol: "SUN",
+    name: "SUN",
+    address: "TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S",
+    wrappedAddress: "TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S",
+    decimals: 18,
+  },
+};
+
+export const TRON_TOKEN_BY_ADDRESS: Record<string, TronTokenInfo> = Object.values(TRON_TOKENS).reduce(
+  (acc, token) => {
+    if (token.address !== "TRX") acc[token.address] = token;
+    return acc;
+  },
+  {} as Record<string, TronTokenInfo>,
+);
+
+export const KNOWN_TRON_CONTRACTS: Record<string, string> = {
+  [SUNSWAP_V2_ROUTER]: "SunSwap V2 Router",
+  [SUNSWAP_V3_ROUTER]: "SunSwap V3 Smart Router",
+  [SUNPUMP_ROUTER]: "SunPump Router",
+  "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t": "USDT (TRC-20)",
+  "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR": "WTRX",
+  "TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn": "USDD",
+  "TCFLL5dx5ZJdKnWuesXxi1VPwjLVmWZZy9": "JST",
+  "TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S": "SUN",
+};
+
+export function tronAddressExplorerUrl(address: string): string {
+  return `https://tronscan.org/#/address/${encodeURIComponent(address)}`;
+}
+
+export function tronTxExplorerUrl(txHash: string): string {
+  return `https://tronscan.org/#/transaction/${encodeURIComponent(txHash)}`;
+}
+
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+export function base58Decode(input: string): Uint8Array | null {
+  let zeros = 0;
+  for (let i = 0; i < input.length && input[i] === "1"; i++) zeros++;
+  const bytes: number[] = [];
+  for (let i = 0; i < input.length; i++) {
+    const val = BASE58_ALPHABET.indexOf(input[i]);
+    if (val < 0) return null;
+    let carry = val;
+    for (let j = 0; j < bytes.length; j++) {
+      carry += bytes[j] * 58;
+      bytes[j] = carry & 0xff;
+      carry >>= 8;
+    }
+    while (carry > 0) {
+      bytes.push(carry & 0xff);
+      carry >>= 8;
+    }
+  }
+  const out = new Uint8Array(zeros + bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    out[zeros + i] = bytes[bytes.length - 1 - i];
+  }
+  return out;
+}
+
+/**
+ * Converts a TRON Base58Check address (T...) to its 20-byte EVM/ABI hex address (40 hex chars, no 0x/41 prefix).
+ */
+export function tronBase58ToAbiHex20(address: string): string | null {
+  const trimmed = address.trim();
+  if (!TRON_ADDRESS_RE.test(trimmed)) return null;
+  const decoded = base58Decode(trimmed);
+  if (!decoded || decoded.length !== 25 || decoded[0] !== 0x41) return null;
+  let hex = "";
+  for (let i = 1; i < 21; i++) {
+    hex += decoded[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+export function encodeUint256Word(value: bigint): string {
+  if (value < BigInt(0)) throw new Error("uint256 cannot be negative");
+  return value.toString(16).padStart(64, "0");
+}
+
+export function encodeAddressWord(tronBase58: string): string {
+  const hex20 = tronBase58ToAbiHex20(tronBase58);
+  if (!hex20) throw new Error(`Invalid TRON address for ABI encoding: ${tronBase58}`);
+  return hex20.padStart(64, "0");
+}
+
+/**
+ * Encodes SunSwap V2 getAmountsOut(uint256 amountIn, address[] path) parameter hex (without 4-byte selector).
+ */
+export function encodeGetAmountsOutParam(amountIn: bigint, path: string[]): string {
+  if (path.length < 2) throw new Error("Swap path must have at least 2 addresses");
+  const words = [
+    encodeUint256Word(amountIn),
+    encodeUint256Word(BigInt(64)), // dynamic array offset (0x40)
+    encodeUint256Word(BigInt(path.length)),
+    ...path.map((addr) => encodeAddressWord(addr)),
+  ];
+  return words.join("");
+}
+
+/**
+ * Decodes ABI-encoded uint256[] return hex from triggerconstantcontract constant_result[0].
+ */
+export function decodeUint256ArrayHex(hex: string): bigint[] {
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length < 128) return [];
+  const length = Number(BigInt("0x" + clean.slice(64, 128)));
+  if (!Number.isFinite(length) || length <= 0 || length > 32) return [];
+  const out: bigint[] = [];
+  for (let i = 0; i < length; i++) {
+    const start = 128 + i * 64;
+    const end = start + 64;
+    if (end > clean.length) break;
+    out.push(BigInt("0x" + clean.slice(start, end)));
+  }
+  return out;
+}
+
+export async function getTronGridApiKey(): Promise<string | null> {
+  if (typeof process !== "undefined" && process.env?.TRONGRID_API_KEY?.trim()) {
+    return process.env.TRONGRID_API_KEY.trim();
+  }
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { env } = await getCloudflareContext({ async: true });
+    const envObj = env as Record<string, unknown> | undefined;
+    const key = typeof envObj?.TRONGRID_API_KEY === "string" ? envObj.TRONGRID_API_KEY.trim() : "";
+    return key || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function tronApiFetch<T = unknown>(
+  path: string,
+  init: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number; allowPublicNodeFallback?: boolean } = {},
+): Promise<{ data: T; provider: "trongrid" | "publicnode"; highThroughput: boolean }> {
+  const apiKey = await getTronGridApiKey();
+  const method = init.method ?? "GET";
+  const timeoutMs = init.timeoutMs ?? 8000;
+
+  const tryBase = async (base: string, useKey: boolean): Promise<T> => {
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+      };
+      if (method === "POST") headers["Content-Type"] = "application/json";
+      if (useKey && apiKey) headers["TRON-PRO-API-KEY"] = apiKey;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${base}${path}`, {
+          method,
+          headers,
+          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          signal: controller.signal,
+        });
+        if ((res.status === 429 || res.status >= 500) && attempt + 1 < maxAttempts) {
+          const retryAfter = Number(res.headers.get("retry-after") ?? "0");
+          const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(2000, retryAfter * 1000)
+            : 350 * (attempt + 1);
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        if (!res.ok) {
+          throw new Error(`TRON API ${path} HTTP ${res.status}`);
+        }
+        return (await res.json()) as T;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error(`TRON API ${path} exhausted retries`);
+  };
+
+  try {
+    const data = await tryBase(TRONGRID_BASE, true);
+    return { data, provider: "trongrid", highThroughput: Boolean(apiKey) };
+  } catch (err) {
+    if (init.allowPublicNodeFallback) {
+      const data = await tryBase(TRON_PUBLICNODE_BASE, false);
+      return { data, provider: "publicnode", highThroughput: Boolean(apiKey) };
+    }
+    throw err;
+  }
+}
+
+export function resolveTronToken(input: string): TronTokenInfo | null {
+  const trimmed = input.trim();
+  const upper = trimmed.toUpperCase();
+  if (TRON_TOKENS[upper]) return TRON_TOKENS[upper];
+  if (TRON_TOKEN_BY_ADDRESS[trimmed]) return TRON_TOKEN_BY_ADDRESS[trimmed];
+  if (TRON_ADDRESS_RE.test(trimmed)) {
+    return {
+      symbol: `${trimmed.slice(0, 5)}...${trimmed.slice(-4)}`,
+      name: "TRC-20 Token",
+      address: trimmed,
+      wrappedAddress: trimmed,
+      decimals: 6,
+    };
+  }
+  return null;
+}
+
+export function parseDecimalToBaseUnits(amountStr: string, decimals: number): bigint | null {
+  const clean = amountStr.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return null;
+  const [whole, frac = ""] = clean.split(".");
+  const paddedFrac = frac.slice(0, decimals).padEnd(decimals, "0");
+  const combined = `${whole}${paddedFrac}`.replace(/^0+/, "") || "0";
+  const val = BigInt(combined);
+  return val > BigInt(0) ? val : null;
+}
+
+export function formatBaseUnits(amount: bigint, decimals: number, maxFraction = 6): string {
+  const divisor = BigInt(10) ** BigInt(decimals);
+  const whole = amount / divisor;
+  const rem = amount % divisor;
+  if (rem === BigInt(0)) return whole.toString();
+  const fracStr = rem.toString().padStart(decimals, "0").slice(0, maxFraction).replace(/0+$/, "");
+  return fracStr ? `${whole.toString()}.${fracStr}` : whole.toString();
+}

@@ -1,5 +1,5 @@
 import type { Chain } from "@/lib/types";
-import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { fastGetLogs, padAddressTopic, raceJsonRpc } from "./fast-rpc";
 import type { RpcEnv } from "./rpc-client";
 import { detectUniswapV3Swaps } from "./uniswap-swaps";
@@ -22,6 +22,7 @@ const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
   scroll: BigInt(1_000),
   xrpl: BigInt(0),
   solana: BigInt(0),
+  tron: BigInt(0),
 };
 
 export interface SwapActivity {
@@ -40,7 +41,7 @@ export async function detectRecentSwapActivity(
   const [transfers, dex] = await Promise.all([
     Promise.all(
       chains.map(async (chain): Promise<SwapActivity> => {
-        if (chain === "xrpl" || chain === "solana" || isXrplAddress(address) || isSolanaAddress(address)) {
+        if (chain === "xrpl" || chain === "solana" || chain === "tron" || isXrplAddress(address) || isSolanaAddress(address) || isTronAddress(address)) {
           return {
             chain,
             recentTransfers: null,

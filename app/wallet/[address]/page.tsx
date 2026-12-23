@@ -6,7 +6,8 @@ import { EquityCurveChart } from "@/components/EquityCurveChart";
 import { IndexerBadge } from "@/components/IndexerBadge";
 import { StrategyPlaybook } from "@/components/StrategyPlaybook";
 import { SolanaWalletView } from "@/components/SolanaWalletView";
-import { isSolanaAddress } from "@/lib/validation";
+import { TronWalletView } from "@/components/TronWalletView";
+import { isSolanaAddress, isTronAddress } from "@/lib/validation";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { formatAddress, formatPct } from "@/lib/scoring";
 import type { Window } from "@/lib/types";
@@ -33,6 +34,9 @@ export default async function WalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+  if (isTronAddress(address)) {
+    return <TronWalletView address={address} />;
+  }
   if (isSolanaAddress(address)) {
     return <SolanaWalletView address={address} />;
   }

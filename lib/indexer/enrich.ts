@@ -1,5 +1,5 @@
 import type { Chain } from "@/lib/types";
-import { isSolanaAddress, isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import {
   batchJsonRpc,
   getCachedBlockNumber,
@@ -32,6 +32,7 @@ const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
   scroll: BigInt(45),
   xrpl: BigInt(0),
   solana: BigInt(0),
+  tron: BigInt(0),
 };
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -50,8 +51,10 @@ function isNonEvm(address: string, chain?: Chain): boolean {
   return (
     chain === "xrpl" ||
     chain === "solana" ||
+    chain === "tron" ||
     isXrplAddress(address) ||
-    isSolanaAddress(address)
+    isSolanaAddress(address) ||
+    isTronAddress(address)
   );
 }
 
@@ -91,7 +94,7 @@ function emptyEnrichment(address: string, chains: Chain[], reason: string): Wall
     totalTxCount: 0,
     recentTransferCount: 0,
     dexSwapCount: 0,
-    live: nonEvmWallet || chains.includes("xrpl") || chains.includes("solana"),
+    live: nonEvmWallet || chains.includes("xrpl") || chains.includes("solana") || chains.includes("tron"),
     swapErrors: chains
       .filter((c) => !isNonEvm(address, c))
       .map((c) => `${c}: ${reason}`),
@@ -126,7 +129,7 @@ async function computeEnrichment(
       totalTxCount: 0,
       recentTransferCount: 0,
       dexSwapCount: 0,
-      live: isNonEvm(address) || chains.includes("xrpl") || chains.includes("solana"),
+      live: isNonEvm(address) || chains.includes("xrpl") || chains.includes("solana") || chains.includes("tron"),
       swapErrors: [],
     };
   }
@@ -201,6 +204,7 @@ async function computeEnrichment(
   const live =
     chains.includes("xrpl") ||
     chains.includes("solana") ||
+    chains.includes("tron") ||
     activity.some((a) => a.txCount !== null) ||
     swapActivity.some((s) => s.recentTransfers !== null || s.dexSwaps !== null);
 
