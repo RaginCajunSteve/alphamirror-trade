@@ -390,6 +390,9 @@ export async function runLeaderboardIndexer(kv, env, options = {}) {
     if (!budget.isTripped() && !budget.noteError(err)) throw err;
   }
   if (budget.isTripped()) return failover();
+  if (!meta?.scoredAt) {
+    throw new Error("indexer finished without writing scores");
+  }
   await kvPut(kv, KV_FAILOVER_STATE, recordCloudflareSuccess(state, budget.runCalls, now));
   return meta;
 }
@@ -417,7 +420,14 @@ async function indexLeaderboard(kv, env, budget, startedAt) {
     kvGet(kv, KV_CANDIDATES, []),
   ]);
 
-  const scoreOnly = limits.scoreOnly;
+  // Pi17 can stay active in discovery mode without writing scores. When the
+  // leaderboard is already stale, score the candidates already in KV instead of
+  // spending the cron budget on another discovery pass.
+  const previousMeta = await kvGet(kv, KV_META, null);
+  const previousScoredMs = previousMeta?.scoredAt ? Date.parse(previousMeta.scoredAt) : NaN;
+  const startedMs = Date.parse(startedAt);
+  const scoresStale = !Number.isFinite(previousScoredMs) || startedMs - previousScoredMs > 8 * 3600 * 1000;
+  const scoreOnly = limits.scoreOnly || (scoresStale && prevCandidates.length > 0);
   const modeLabel = limits.hunt
     ? "winrate-hunt"
     : scoreOnly
@@ -549,14 +559,20 @@ const worker = {
     if (!kv) return;
     const kvApproved = await getKvApprovedCategories(kv);
     const costEnv = envWithKvApprovals(env, kvApproved);
-    ctx.waitUntil(
-      runLeaderboardIndexer(kv, costEnv).then((result) => {
-        if (result.skipped || result.tripped) {
-          console.log("leaderboard-indexer", result.tripped ? "tripped" : "skipped",
-            result.reason, result.switchBackAt);
-        }
-      }).catch((err) => console.error("leaderboard-indexer failed:", err.message)),
-    );
+    // Await the score run. Returning from scheduled() while the work is only in
+    // waitUntil let the 12:00 UTC cron exit after a few seconds without writing scores.
+    const job = runLeaderboardIndexer(kv, costEnv).then((result) => {
+      if (result?.skipped || result?.tripped) {
+        console.log("leaderboard-indexer", result.tripped ? "tripped" : "skipped",
+          result.reason, result.switchBackAt);
+      }
+      return result;
+    }).catch((err) => {
+      console.error("leaderboard-indexer failed:", err.message);
+      throw err;
+    });
+    ctx.waitUntil(job);
+    await job;
   },
 
   async fetch(request, env) {

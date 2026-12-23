@@ -94,6 +94,7 @@ test("full discovery stops on HTTP 402, quota response or per-run cap", async t 
   for (const reason of ["payment-required-402", "quota", "subrequest-limit"]) {
     const f = fixture();
     f.env.INDEXER_SCORE_ONLY = "0";
+    f.rows.set(meta, { scoredAt: now.toISOString() });
     if (reason === "quota") fetch.mock.mockImplementation(() =>
       Response.json({ status: "0", message: "NOTOK", result: "monthly quota exceeded" }));
     if (reason === "subrequest-limit") {
@@ -111,6 +112,7 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
   const f = fixture();
   f.env.INDEXER_SCORE_ONLY = "0";
   f.env.ALCHEMY_API_KEY = crypto.randomUUID();
+  f.rows.set(meta, { scoredAt: new Date().toISOString() });
   let overQuota = false;
   let routers = 0;
   let transfers = 0;
@@ -140,6 +142,30 @@ test("scheduled full run discovers routers, expands and scores, then stops on ex
   assert.equal(result.activeRunner, "pi17");
   assert.equal(transfers, 3);
   assert.deepEqual(f.rows.get(meta), before);
+});
+
+test("stale scores are rescored even when discovery would otherwise run", async t => {
+  const f = fixture();
+  f.env.INDEXER_SCORE_ONLY = "0";
+  f.rows.set(meta, { scoredAt: "2026-12-22T20:44:00.000Z" });
+  let routers = 0;
+  t.mock.method(globalThis, "fetch", (url) => {
+    if (new URL(url).searchParams.get("action") === "txlist") routers++;
+    return success();
+  });
+  const result = await f.run(new Date("2026-12-23T15:40:00Z"));
+  assert.equal(routers, 0);
+  assert.equal(result.indexerMode, "worker-score-only");
+  assert.ok(Date.parse(f.rows.get(meta).scoredAt) > Date.parse("2026-12-22T20:44:00.000Z"));
+});
+
+test("scheduled handler waits for the score run", async t => {
+  const f = fixture();
+  t.mock.method(globalThis, "fetch", success);
+  let settled = false;
+  await worker.scheduled({}, f.env, { waitUntil(promise) { promise.then(() => { settled = true; }); } });
+  assert.equal(settled, true);
+  assert.ok(f.rows.get(meta)?.scoredAt);
 });
 
 test("daily cap blocks readiness checks and Worker routes authenticate", async t => {
