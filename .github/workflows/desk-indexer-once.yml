@@ -34,7 +34,7 @@ jobs:
           for k in leaderboard-meta.json leaderboard-elite.json leaderboard-candidates.json mirrors.json indexer-runner-state; do
             npx wrangler kv key get "$k" --namespace-id "$NS" --remote > "$DESK_KV_DIR/$k" || echo "missing $k"
           done
-          node scripts/desk-indexer-once.mjs 2>&1 | sed -E 's#https://[^ ]*alchemy\.com/v2/[^ ]+#alchemy-rpc#g; s#api-key=[^ &"]+#api-key=redacted#g' | tee /tmp/indexer.log | grep -E "DESK_RESULT|leaderboard-indexer|indexer mode|alchemy-discover|solana-discover|Error|error" || true
+          node scripts/desk-indexer-once.mjs 2>&1 | sed -E 's#https://[^ ]*alchemy\.com/v2/[^ ]+#alchemy-rpc#g; s#api-key=[^ &"]+#api-key=redacted#g' | tee /tmp/indexer.log | grep -E "DESK_FETCH|DESK_RESULT|leaderboard-indexer|indexer mode|alchemy-discover|solana-discover|Error|error" || true
           if grep -q '"skipped":true\|"tripped":true' /tmp/indexer.log; then echo "indexer did not finish"; exit 1; fi
           grep -q 'DESK_RESULT' /tmp/indexer.log
           for k in leaderboard-meta.json leaderboard-elite.json leaderboard-candidates.json indexer-runner-state; do
