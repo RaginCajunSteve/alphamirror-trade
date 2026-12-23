@@ -7,6 +7,7 @@ import {
   markPaperExecutions,
   paperAssetFor,
   paperEntryFields,
+  priceSourceOf,
 } from "./paper-pnl.mjs";
 /**
  * Cloudflare Cron Worker — watcher tick + keeper execution.
@@ -298,7 +299,12 @@ async function keeperTick(kv, env) {
           tradeUsd: exec.tradeUsd,
           asset,
           priceUsd: paperPrices.get(assetKey(asset)) ?? null,
+          priceSource: priceSourceOf(paperPrices, asset),
         }));
+        if (String(entry.chain).toLowerCase() === "xrpl") {
+          exec.paperLabel = "Paper / Simulated — no on-chain XRPL transaction";
+          if (entry.txType) exec.txType = entry.txType;
+        }
       }
 
       if (execClients) {

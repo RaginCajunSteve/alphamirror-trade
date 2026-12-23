@@ -6,7 +6,7 @@ import {
   upsertMirror,
 } from "@/lib/storage";
 import { defaultLiveMirrorChainKeys } from "@/lib/execution-config";
-import { mirrorIds, mirrorMutation } from "@/lib/validation";
+import { mirrorIds, mirrorMutation, XRPL_ADDRESS_RE } from "@/lib/validation";
 import type { MirrorConfig } from "@/lib/types";
 import {
   authError,
@@ -81,6 +81,7 @@ export async function POST(request: Request) {
   if (auth instanceof Response) return auth;
   const {
     alphaWallet,
+    chain,
     mode = "paper",
     perTradeCapUsd = 500,
     dailyCapUsd = 2000,
@@ -90,6 +91,20 @@ export async function POST(request: Request) {
 
   if (!alphaWallet) {
     return error("Missing alphaWallet", 400);
+  }
+
+  const requestedChain = chain?.toLowerCase();
+  const xrplTarget = XRPL_ADDRESS_RE.test(alphaWallet);
+  if (requestedChain === "xrpl" && !xrplTarget) {
+    return error("chain xrpl requires an XRPL r... alpha wallet", 400);
+  }
+  if (xrplTarget && requestedChain && requestedChain !== "xrpl") {
+    return error("XRPL alpha wallets can only be mirrored on chain xrpl", 400);
+  }
+  // XRPL alpha wallets default to allowedChains ["xrpl"] so the keeper matches queued XRPL signals.
+  const chains = auth.body.allowedChains ?? (xrplTarget ? (["xrpl"] as MirrorConfig["allowedChains"]) : allowedChains);
+  if (xrplTarget && !chains.includes("xrpl")) {
+    return error("XRPL alpha wallets require allowedChains to include xrpl", 400);
   }
 
   if (mode === "live") {
@@ -106,7 +121,7 @@ export async function POST(request: Request) {
     perTradeCapUsd,
     dailyCapUsd,
     userRatioPct,
-    allowedChains,
+    allowedChains: chains,
     denylistTokens: [],
     createdAt: new Date().toISOString(),
   };

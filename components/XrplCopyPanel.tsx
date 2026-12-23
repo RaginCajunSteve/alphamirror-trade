@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatAddress } from "@/lib/scoring";
+import { walletFetch } from "@/lib/wallet-auth-client";
 import {
   ammSwapOut,
   describeSimulateResult,
@@ -109,6 +110,19 @@ interface XrplQuoteState {
 
 type ResultTone = "success" | "error" | "info";
 
+interface PaperFillRecord {
+  id: string;
+  tradeUsd: number;
+  entryPriceUsd: number | null;
+  pnlUsd: number;
+  priceSource?: string;
+  estimatedCostUsd?: number;
+  xrplPair?: string;
+}
+
+const PAPER_SIM_COST_BPS = 30; // matches workers/paper-pnl.mjs PAPER_COST_BPS (0.30% fee + slippage)
+const XRPL_PAPER_LABEL = "Paper / Simulated — no on-chain XRPL transaction";
+
 async function queryXrplRpc(method: string, params: Record<string, unknown>, opts?: { returnErrors?: boolean }) {
   let lastErr: unknown = null;
   for (const url of XRPL_PUBLIC_RPCS) {
@@ -196,6 +210,15 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
   const [showXamanPanel, setShowXamanPanel] = useState(false);
   const [resultTone, setResultTone] = useState<ResultTone>("info");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [tradeMode, setTradeMode] = useState<"paper" | "live">("paper");
+  const [paperCapUsd, setPaperCapUsd] = useState<string>("100");
+  const [paperSizeXrp, setPaperSizeXrp] = useState<string>("25");
+  const [paperSlippagePct, setPaperSlippagePct] = useState<number>(1);
+  const [paperBusy, setPaperBusy] = useState<"mirror" | "fill" | null>(null);
+  const [paperMsg, setPaperMsg] = useState<string | null>(null);
+  const [paperErr, setPaperErr] = useState<string | null>(null);
+  const [paperNeedsSignIn, setPaperNeedsSignIn] = useState(false);
+  const [paperFill, setPaperFill] = useState<PaperFillRecord | null>(null);
 
   const pair = useMemo(() => XRPL_PAIRS.find((p) => p.id === pairId) ?? XRPL_PAIRS[0], [pairId]);
 
@@ -563,13 +586,228 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
     }
   }
 
+  async function startXrplPaperMirror() {
+    setPaperBusy("mirror");
+    setPaperMsg(null);
+    setPaperErr(null);
+    setPaperNeedsSignIn(false);
+    try {
+      const cap = Number(paperCapUsd);
+      if (!Number.isFinite(cap) || cap <= 0) throw new Error("Enter a positive per-trade USD size.");
+      const res = await walletFetch("/api/mirrors", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          alphaWallet: alphaAddress,
+          chain: "xrpl",
+          mode: "paper",
+          allowedChains: ["xrpl"],
+          perTradeCapUsd: cap,
+          dailyCapUsd: Math.max(cap, cap * 4),
+          userRatioPct: 100,
+        }),
+      });
+      if (res.status === 401) {
+        setPaperNeedsSignIn(true);
+        return;
+      }
+      const json = (await res.json().catch(() => ({}))) as { mirror?: { id: string }; error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Could not start the XRPL paper mirror.");
+      setPaperMsg(
+        "Paper / Simulated — XRPL paper mirror " + (json.mirror?.id ?? "") + " is active for " + formatAddress(alphaAddress) +
+          " (up to $" + cap + " per mirrored trade (~" + paperSizeXrp + " XRP reference size), " + paperSlippagePct + "% slippage guardrail). Queued XRPL alpha trades are filled as paper executions at the live XRP/USD price.",
+      );
+    } catch (err) {
+      setPaperErr(err instanceof Error ? err.message : "Could not start the XRPL paper mirror.");
+    } finally {
+      setPaperBusy(null);
+    }
+  }
+
+  async function simulateXrplPaperFill() {
+    setPaperBusy("fill");
+    setPaperMsg(null);
+    setPaperErr(null);
+    setPaperNeedsSignIn(false);
+    setPaperFill(null);
+    try {
+      if (!quote || !quoteMatchesInputs) throw new Error("Fetch a live XRPL quote for this pair and amount first.");
+      if (!quoteFresh) throw new Error("The live quote is older than 60 seconds. Fetch a fresh live quote first.");
+      if (quote.partial) throw new Error("The funded book depth cannot fill this size, so no paper fill is simulated.");
+      const amt = Number(amountIn);
+      const res = await walletFetch("/api/mirrors/xrpl-paper-fill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          alphaWallet: alphaAddress,
+          pairId: pair.id,
+          amountIn: amt,
+          estimatedOut: quote.estimatedOut,
+          quoteSource: quote.source,
+          slippagePct: paperSlippagePct,
+        }),
+      });
+      if (res.status === 401) {
+        setPaperNeedsSignIn(true);
+        return;
+      }
+      const json = (await res.json().catch(() => ({}))) as { execution?: PaperFillRecord; error?: string };
+      if (!res.ok || !json.execution) throw new Error(json.error ?? "Could not record the XRPL paper fill.");
+      setPaperFill(json.execution);
+      setPaperMsg("Paper / Simulated fill recorded. It appears under Recent mirror activity on your dashboard.");
+    } catch (err) {
+      setPaperErr(err instanceof Error ? err.message : "Could not record the XRPL paper fill.");
+    } finally {
+      setPaperBusy(null);
+    }
+  }
+
   // The old Xaman detect/xapp path returned 404; the Xaman site root is the live download/open page.
   const xamanDeepLink = "https://xaman.app/";
   const inLabel = pair.side === "sell_xrp" ? "XRP" : pair.currencyLabel;
   const outLabel = pair.side === "sell_xrp" ? pair.currencyLabel : "XRP";
 
+  const paperAmt = Number(amountIn);
+  const paperCostUsd =
+    quote && quoteMatchesInputs && paperAmt > 0
+      ? ((pair.side === "sell_xrp" ? paperAmt * quote.effectiveRate : paperAmt) * PAPER_SIM_COST_BPS) / 10_000
+      : null;
+
   return (
     <div className="space-y-6">
+      <div className="rounded-2xl border border-border bg-surface p-4" data-testid="xrpl-mode-toggle">
+        <p className="text-xs uppercase tracking-wide text-muted">XRPL copy mode</p>
+        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="XRPL copy mode">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={tradeMode === "paper"}
+            onClick={() => setTradeMode("paper")}
+            className={"rounded-lg border px-4 py-2 text-sm " + (tradeMode === "paper" ? "border-accent bg-accent/10 text-accent" : "border-border text-muted")}
+          >
+            Paper (Simulated)
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={tradeMode === "live"}
+            onClick={() => setTradeMode("live")}
+            className={"rounded-lg border px-4 py-2 text-sm " + (tradeMode === "live" ? "border-accent bg-accent/10 text-accent" : "border-border text-muted")}
+          >
+            Live (Client-Signed XRPL)
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          {tradeMode === "paper"
+            ? "Paper mode needs no Crossmark, GemWallet, or Xaman connection. " + XRPL_PAPER_LABEL + "."
+            : "Live mode builds an unsigned XRPL OfferCreate that you sign yourself in Crossmark, GemWallet, or Xaman."}
+        </p>
+      </div>
+
+      {tradeMode === "paper" && (
+        <div className="rounded-2xl border border-accent/40 bg-surface p-6 space-y-5" data-testid="xrpl-paper-panel">
+          <div>
+            <p className="text-xs uppercase tracking-wide text-accent">XRPL paper trading</p>
+            <h2 className="mt-1 text-lg font-semibold">Paper trade this XRPL alpha wallet</h2>
+            <p className="mt-1 text-xs text-amber-300">{XRPL_PAPER_LABEL}. No wallet connection, signature, or funds required.</p>
+          </div>
+
+          <div className="rounded-xl border border-border/70 bg-surface-2 p-4 space-y-3">
+            <h3 className="text-sm font-semibold">1. Start an automated XRPL paper mirror</h3>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-muted">Per-trade size (USD)</span>
+                <input type="number" min="1" step="1" value={paperCapUsd} onChange={(e) => setPaperCapUsd(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-muted">Reference size (XRP)</span>
+                <input type="number" min="1" step="1" value={paperSizeXrp} onChange={(e) => setPaperSizeXrp(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-muted">Slippage guardrail (%)</span>
+                <select value={paperSlippagePct} onChange={(e) => setPaperSlippagePct(Number(e.target.value))}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+                  <option value={0.5}>0.5%</option>
+                  <option value={1}>1.0%</option>
+                  <option value={3}>3.0%</option>
+                </select>
+              </label>
+            </div>
+            <button type="button" disabled={paperBusy !== null} onClick={startXrplPaperMirror}
+              className="rounded-xl bg-accent px-5 py-2 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50">
+              {paperBusy === "mirror" ? "Starting paper mirror…" : "Start Automated XRPL Paper Mirror"}
+            </button>
+            <p className="text-xs text-muted">Paper / Simulated — the keeper records simulated fills for queued XRPL trades from {formatAddress(alphaAddress)}, priced at the live XRP/USD price and marked to market.</p>
+          </div>
+
+          <div className="rounded-xl border border-border/70 bg-surface-2 p-4 space-y-3">
+            <h3 className="text-sm font-semibold">2. Simulate an instant paper fill from the live XRPL DEX quote</h3>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className="block text-xs space-y-1">
+                <span className="text-muted">XRPL DEX / AMM pair</span>
+                <select value={pairId} onChange={(e) => { setPairId(e.target.value); setQuote(null); }}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+                  {XRPL_PAIRS.map((p) => (<option key={p.id} value={p.id}>{p.label}</option>))}
+                </select>
+              </label>
+              <label className="block text-xs space-y-1">
+                <span className="text-muted">Paper input amount ({pair.side === "sell_xrp" ? "XRP" : pair.currencyLabel})</span>
+                <input type="number" min="1" step="1" value={amountIn} onChange={(e) => setAmountIn(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+              </label>
+              <div className="flex items-end">
+                <button type="button" disabled={quoteLoading} onClick={fetchLiveXrplQuote}
+                  className="rounded-xl border border-accent/50 px-4 py-2 text-sm text-accent hover:bg-accent/10 disabled:opacity-50">
+                  {quoteLoading ? "Fetching XRPL book_offers / amm_info…" : "Preview Live XRPL Quote"}
+                </button>
+              </div>
+            </div>
+            {quote && quoteMatchesInputs && (
+              <div className="rounded-lg border border-border/60 bg-surface p-3 text-xs space-y-1.5" data-testid="xrpl-paper-quote">
+                <div className="flex justify-between"><span className="text-muted">Pair</span><span className="font-mono">{pair.label}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Paper input</span><span className="font-mono">{paperAmt} {inLabel}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Estimated output ({quote.source})</span>
+                  <span className="font-mono font-semibold text-accent">{quote.estimatedOut.toFixed(4)} {outLabel}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Simulated fee + slippage (0.30%)</span>
+                  <span className="font-mono">{paperCostUsd === null ? "—" : paperCostUsd.toFixed(4) + " " + outLabel}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Slippage guardrail</span><span className="font-mono">{paperSlippagePct}%</span></div>
+                {quote.partial && <p className="text-red-400">{quote.warning}</p>}
+                {!quoteFresh && <p className="text-amber-300">Quote is older than 60 seconds; refresh it before simulating a paper fill.</p>}
+              </div>
+            )}
+            <button type="button"
+              disabled={paperBusy !== null || !quoteFresh || !!quote?.partial}
+              onClick={simulateXrplPaperFill}
+              className="rounded-xl bg-accent px-5 py-2 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50">
+              {paperBusy === "fill" ? "Recording paper fill…" : "Simulate Instant Paper Fill"}
+            </button>
+            {paperFill && (
+              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3 text-xs space-y-1" data-testid="xrpl-paper-fill">
+                <p className="font-semibold text-emerald-400">{XRPL_PAPER_LABEL}</p>
+                <p>Fill {paperFill.id}: ${paperFill.tradeUsd.toFixed(2)} simulated · entry XRP/USD {paperFill.entryPriceUsd ?? "unavailable"} ({paperFill.priceSource ?? "n/a"})</p>
+                <p>Opening paper PnL: {paperFill.pnlUsd >= 0 ? "+" : ""}${paperFill.pnlUsd.toFixed(2)} (after the simulated 0.30% cost)</p>
+              </div>
+            )}
+          </div>
+
+          {paperNeedsSignIn && (
+            <p className="text-xs text-amber-300" data-testid="xrpl-paper-signin">
+              Sign in with your wallet first (connect and sign in from the <Link href="/dashboard" className="text-accent hover:underline">dashboard</Link>), then retry. Paper mirrors are saved to your signed-in account.
+            </p>
+          )}
+          {paperMsg && (
+            <p className="text-xs text-emerald-400">
+              {paperMsg} <Link href="/dashboard" className="text-accent hover:underline">View on dashboard →</Link>
+            </p>
+          )}
+          {paperErr && <p className="text-xs text-red-400">{paperErr}</p>}
+          {errorMsg && tradeMode === "paper" && <p className="text-xs text-red-400">{errorMsg}</p>}
+        </div>
+      )}
+
+      {tradeMode === "live" && (<>
       <div className="rounded-2xl border border-border bg-surface p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -812,6 +1050,7 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
           </ul>
         )}
       </div>
+      </>)}
     </div>
   );
 }
