@@ -142,11 +142,11 @@ export default function LeaderboardPage() {
       <div>
         <h1 className="text-3xl font-bold">Top ROI leaderboard</h1>
         <p className="mt-2 text-muted">
-          Top 20 live wallets by return on investment. Requires ≥5 closed USD-denominated
+          {data ? `${data.wallets.length} ranked wallets` : "Ranked wallets"} by return on investment. Requires ≥5 closed USD-denominated
           trades, ≥${MIN_VOLUME_USD} volume, and positive ROI in the selected window.
         </p>
         <p className="mt-1 text-sm text-accent">
-          Solana, TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman; live validator feed), Ethereum, Avalanche &amp; BSC wallets can be mirrored non-custodially with client-signed swaps — you sign every transaction in your own wallet.
+          Solana, TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman; live validator feed), Ethereum, Avalanche, BSC &amp; Optimism wallets can be mirrored non-custodially with client-signed swaps — you sign every transaction in your own wallet.
           Connect wallet on the <Link href="/dashboard" className="underline">dashboard</Link> to see pending mirrors.
           Use support chat to request more Solana wallets be tracked.
         </p>

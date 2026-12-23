@@ -21,7 +21,8 @@
     "INDEXER_SCORE_ONLY": "0",
     "FREE_TIER_SUBREQUEST_LIMIT": "450",
     "FREE_TIER_DAILY_CALL_CAP": "1500",
-    "INDEXER_WATCH_CHAINS": "ethereum,arbitrum,polygon,unichain,linea,blast",
+    "INDEXER_WATCH_CHAINS": "ethereum,arbitrum,polygon,unichain,linea,blast,optimism",
+    "RPC_URL_OPTIMISM": "https://mainnet.optimism.io",
     "RPC_URL_ETHEREUM": "https://ethereum.publicnode.com",
     "RPC_URL_BASE": "https://base-rpc.publicnode.com",
     "RPC_URL_ARBITRUM": "https://arbitrum-one-rpc.publicnode.com"

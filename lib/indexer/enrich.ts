@@ -10,7 +10,7 @@ import {
 import type { SwapActivity } from "./swaps";
 import { getIndexerEnv } from "./rpc-client";
 
-const ENRICH_MAX_MS = 8_000;
+const ENRICH_MAX_MS = 12_000;
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
@@ -19,17 +19,17 @@ const UNISWAP_V3_SWAP_TOPIC = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64f
  * and Avalanche's 100-block total-batch cap (2 eth_getLogs * 45 = 90 <= 100).
  */
 const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
-  ethereum: BigInt(45),
-  base: BigInt(45),
-  arbitrum: BigInt(45),
-  polygon: BigInt(45),
-  unichain: BigInt(45),
-  linea: BigInt(45),
-  blast: BigInt(45),
-  optimism: BigInt(45),
-  bsc: BigInt(45),
-  avalanche: BigInt(45),
-  scroll: BigInt(45),
+  ethereum: BigInt(300),
+  base: BigInt(900),
+  arbitrum: BigInt(1_200),
+  polygon: BigInt(600),
+  unichain: BigInt(600),
+  linea: BigInt(600),
+  blast: BigInt(600),
+  optimism: BigInt(1_800),
+  bsc: BigInt(400),
+  avalanche: BigInt(400),
+  scroll: BigInt(600),
   xrpl: BigInt(0),
   solana: BigInt(0),
   tron: BigInt(0),
@@ -164,7 +164,7 @@ async function computeEnrichment(
             { method: "eth_getLogs", params: [{ fromBlock: fromHex, toBlock: toHex, topics: [UNISWAP_V3_SWAP_TOPIC, null, padded] }] },
           ],
           env,
-          4_500,
+          6_000,
         );
 
         const txCount = typeof txRes?.result === "string" ? Number(BigInt(txRes.result)) : null;
@@ -186,11 +186,40 @@ async function computeEnrichment(
           } as SwapActivity,
         };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "rpc error";
-        return {
-          act: { chain, txCount: null, error: msg } as OnChainActivity,
-          swap: { chain, recentTransfers: null, dexSwaps: null, blocksScanned: 0, error: msg } as SwapActivity,
-        };
+        try {
+          const latest = await getCachedBlockNumber(chain, env, 2_500);
+          const toBlock = latest > BigInt(2) ? latest - BigInt(2) : latest;
+          const fromBlock = toBlock > BigInt(45) ? toBlock - BigInt(45) : BigInt(0);
+          const [txRes, transferRes, swapRecipientRes] = await batchJsonRpc(
+            chain,
+            [
+              { method: "eth_getTransactionCount", params: [address, "latest"] },
+              { method: "eth_getLogs", params: [{ fromBlock: toHexBlock(fromBlock), toBlock: toHexBlock(toBlock), topics: [TRANSFER_TOPIC, padded] }] },
+              { method: "eth_getLogs", params: [{ fromBlock: toHexBlock(fromBlock), toBlock: toHexBlock(toBlock), topics: [UNISWAP_V3_SWAP_TOPIC, null, padded] }] },
+            ],
+            env,
+            4_500,
+          );
+          const txCount = typeof txRes?.result === "string" ? Number(BigInt(txRes.result)) : null;
+          const transfers = Array.isArray(transferRes?.result) ? (transferRes.result as RawRpcLog[]) : null;
+          const swapsRec = Array.isArray(swapRecipientRes?.result) ? (swapRecipientRes.result as RawRpcLog[]) : null;
+          return {
+            act: { chain, txCount, error: txCount === null ? txRes?.error : undefined } as OnChainActivity,
+            swap: {
+              chain,
+              recentTransfers: transfers ? transfers.length : null,
+              dexSwaps: swapsRec ? dedupeLogs(swapsRec).length : null,
+              blocksScanned: Number(toBlock - fromBlock),
+              error: !transfers && swapsRec === null ? (transferRes?.error || swapRecipientRes?.error || "getLogs failed") : undefined,
+            } as SwapActivity,
+          };
+        } catch (retryErr) {
+          const msg = retryErr instanceof Error ? retryErr.message : (err instanceof Error ? err.message : "rpc error");
+          return {
+            act: { chain, txCount: null, error: msg } as OnChainActivity,
+            swap: { chain, recentTransfers: null, dexSwaps: null, blocksScanned: 0, error: msg } as SwapActivity,
+          };
+        }
       }
     }),
   );

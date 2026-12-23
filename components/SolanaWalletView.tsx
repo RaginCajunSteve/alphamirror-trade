@@ -9,6 +9,7 @@ interface SolanaToken {
   symbol?: string;
   name?: string;
   amount?: number;
+  balance?: number;
   usdValue?: number | null;
 }
 
@@ -204,7 +205,7 @@ export function SolanaWalletView({ address }: { address: string }) {
                       <tr key={t.mint}>
                         <td className="py-2 pr-4 font-medium">{t.symbol || t.name || "SPL"}</td>
                         <td className="py-2 pr-4 font-mono text-muted">{formatAddress(t.mint)}</td>
-                        <td className="py-2 pr-4">{typeof t.amount === "number" ? t.amount.toLocaleString(undefined, { maximumFractionDigits: 4 }) : "—"}</td>
+                        <td className="py-2 pr-4">{typeof t.balance === "number" ? t.balance.toLocaleString(undefined, { maximumFractionDigits: 4 }) : typeof t.amount === "number" ? t.amount.toLocaleString(undefined, { maximumFractionDigits: 4 }) : "—"}</td>
                         <td className="py-2">{typeof t.usdValue === "number" ? `$${t.usdValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "—"}</td>
                       </tr>
                     ))}

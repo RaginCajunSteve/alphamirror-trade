@@ -201,8 +201,13 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/mirror-queue")
+    fetch("/api/auth/session")
       .then((r) => (r.ok ? r.json() : null))
+      .then((session: { authenticated?: boolean } | null) => {
+        if (!session?.authenticated) return null;
+        return fetch("/api/mirror-queue");
+      })
+      .then((r) => (r && r.ok ? r.json() : null))
       .then((payload: { signals?: QueuedXrplSignal[] } | null) => {
         if (!active || !payload?.signals) return;
         const xrplOnly = payload.signals.filter((s) => s.chain === "xrpl");

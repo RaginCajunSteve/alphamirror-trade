@@ -29,6 +29,7 @@ export const metadata: Metadata = {
   },
   description:
     "Explore historically top-ranked crypto wallets by risk-adjusted ROI and mirror their strategies from your own wallet. Not financial advice.",
+  alternates: { canonical: "/" },
 };
 
 export default function RootLayout({

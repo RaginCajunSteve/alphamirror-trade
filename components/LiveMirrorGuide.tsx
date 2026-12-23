@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   getMirrorRouterAddressForChain,
+  getMirrorRouterCapability,
   liveExecutionChainsDeployed,
 } from "@/lib/contracts/mirror-router";
 import { BILLING_EMAIL } from "@/lib/billing";
@@ -38,13 +39,17 @@ export function LiveMirrorGuide() {
   const liveNets = liveExecutionNetworksLabel();
   const watchChains = keeperWatchChainsLabel();
   const execChains = liveExecutionChainsDeployed();
+  const opCapability = getMirrorRouterCapability("optimism");
+  const opSwapReady = opCapability === "swap-v2";
 
   return (
     <section className="rounded-xl border border-border bg-surface p-6 space-y-6">
       <div>
         <h2 className="text-xl font-semibold">How to enable live mirroring</h2>
         <p className="mt-2 text-sm text-muted">
-          <strong>Pro EVM mirrors</strong> record signals on-chain. The current MirrorRouter only emits events. It cannot move USDC or execute swaps. Automated swaps require a future router deployment. For <strong>client-signed swaps</strong> on Solana, TRON, XRPL, Ethereum, Avalanche or BSC, you sign each transaction in your wallet.
+          <strong>Pro EVM mirrors</strong> {opSwapReady
+            ? "on Optimism can execute Uniswap V3 swaps through MirrorRouterV2. Tokens stay in your wallet and are pulled only via allowance; swap output is sent to you. Caps, deadline, and an on-chain price floor are enforced. The keeper minimum can only tighten that floor."
+            : "on Optimism currently record signals on-chain. The configured MirrorRouter only emits events and cannot move USDC or execute swaps until MirrorRouterV2 is deployed and its address is configured."} Base uses a swap-capable router when that contract is live. For <strong>client-signed swaps</strong> on Solana, TRON, XRPL, Ethereum, Avalanche, BSC, or Optimism, you sign each transaction in your wallet.
         </p>
       </div>
 
@@ -57,7 +62,7 @@ export function LiveMirrorGuide() {
           <li>A pending appears on your <Link href="/dashboard" className="text-accent hover:underline">dashboard</Link> when they trade.</li>
           <li>Hit <strong>Mirror Now (Sign)</strong> — Jupiter or Pancake tx is prepared client-side; you approve &amp; sign. You pay only network fees.</li>
         </ul>
-        <p className="mt-2 text-xs text-muted">Full custody. No pre-funding required beyond gas. Currently available for select tracked alphas — use support chat to request additional Solana/BSC wallets. TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), and Avalanche (Trader Joe) wallets can be copied with client-signed swaps from their copy pages.</p>
+        <p className="mt-2 text-xs text-muted">Full custody. No pre-funding required beyond gas. Currently available for select tracked alphas — use support chat to request additional Solana/BSC wallets. TRON (TronLink + SunSwap V2), XRPL (Crossmark, GemWallet, Xaman), Ethereum (Uniswap V2), Avalanche (Trader Joe), and Optimism (Uniswap V3) wallets can be copied with client-signed swaps from their copy pages.</p>
       </div>
 
       <p className="text-sm font-medium pt-2">Pro configured live mirrors (EVM chains) — follow the steps below</p>
@@ -160,7 +165,9 @@ export function LiveMirrorGuide() {
               </li>
               <li>
                 Review the <code className="text-xs text-accent">USDC approve</code> request for
-                MirrorRouter. The allowance persists until revoked and is unused by the current router.
+                MirrorRouter. {opSwapReady
+                  ? "On Optimism, MirrorRouterV2 uses this allowance only for keeper-triggered swaps of the approved amount."
+                  : "On the current Optimism router the allowance is unused because that contract only records signals."}
               </li>
             </ol>
             {execChains.length > 0 && (

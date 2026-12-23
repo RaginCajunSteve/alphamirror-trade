@@ -54,10 +54,10 @@ export default function TermsPage() {
       <section>
         <h2>3. Non-custodial, client-signed swaps</h2>
         <p>
-          On Solana, TRON, the XRP Ledger (XRPL), Ethereum, Avalanche, and BSC, Alpha Mirror prepares
+          On Solana, TRON, the XRP Ledger (XRPL), Ethereum, Avalanche, BSC, and Optimism, Alpha Mirror prepares
           unsigned swap transactions that are sent to third-party decentralized exchanges or
-          aggregators (for example Jupiter, SunSwap V2, the XRPL DEX, Uniswap V2, Trader Joe, and
-          PancakeSwap). <strong>You review and sign every transaction in your own wallet</strong>{" "}
+          aggregators (for example Jupiter, SunSwap V2, the XRPL DEX, Uniswap V2, Trader Joe,
+          PancakeSwap, and Uniswap V3). <strong>You review and sign every transaction in your own wallet</strong>{" "}
           (for example Phantom, Solflare, TronLink, Crossmark, GemWallet, Xaman, or MetaMask). Alpha
           Mirror never receives your private keys and cannot move your funds on these paths.
         </p>
@@ -66,7 +66,7 @@ export default function TermsPage() {
       <section>
         <h2>4. Pro EVM mirror signals</h2>
         <p>
-          On Base, Arbitrum, and Optimism, the keeper can record mirror signals on-chain. Setup requests on-chain caps and a USDC allowance. The current MirrorRouter only emits events and cannot transfer USDC or execute swaps.
+          On Base, the keeper can execute swaps through the swap-capable MirrorRouter when that contract is configured. On Arbitrum, and on Optimism until MirrorRouterV2 is deployed and configured, the keeper records mirror signals on-chain. Setup requests on-chain caps and a USDC allowance. The event-only Optimism router cannot transfer USDC or execute swaps. MirrorRouterV2, once configured, can swap through allowlisted Uniswap V3 routers with output sent to the user.
         </p>
         <ul>
           <li>Keeper transactions may fail or be delayed. Pause or remove a mirror to stop new signals.</li>

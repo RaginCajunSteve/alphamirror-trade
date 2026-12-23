@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const isStaticExport = process.env.BUILD_STATIC === "true" || process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   ...(isStaticExport
     ? {
         // Static export mode for GitHub Pages
@@ -36,7 +37,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+            value: "camera=(), microphone=(), geolocation=()",
           },
         ],
       },

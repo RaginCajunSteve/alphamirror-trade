@@ -106,7 +106,7 @@ export async function processQueueItem(
       exec.pnlUsd = 0;
       try {
         await executeBaseMirrorSwap({
-          entry, exec, routerAddress, walletClient, publicClient, apiKey: process.env.ZERO_EX_API_KEY,
+          entry, exec, routerAddress, walletClient, publicClient, apiKey: process.env.ZERO_EX_API_KEY, env: process.env,
         });
       } catch (err) {
         exec.status = "failed";

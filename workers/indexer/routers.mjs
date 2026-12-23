@@ -32,7 +32,8 @@ export const DISCOVERY_ROUTERS = {
     "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
   ],
   optimism: [
-    "0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24",
+    // OP Mainnet SwapRouter02 (the Ethereum SwapRouter02 address has no code on OP).
+    "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
     "0xE592427A0AEce92De3Edee1F18E0157C05861564",
   ],
   bsc: [

@@ -22,7 +22,8 @@ export interface HonestPublicStatus extends PublicStatus {
   subsystems: SubsystemHealth;
 }
 
-const INDEXER_STALE_MS = 24 * 60 * 60 * 1000;
+/** Indexer cron is every 6 hours; treat scores older than 8 hours as stale. */
+const INDEXER_STALE_MS = 8 * 60 * 60 * 1000;
 
 export async function getPublicStatus(): Promise<PublicStatus> {
   const [windows, state] = await Promise.all([
@@ -103,7 +104,7 @@ export async function getDetailedPublicStatus(): Promise<HonestPublicStatus> {
       if (evmWallets.length > 0) {
         const errored = evmWallets.filter((w) => (w.enrichment?.swapErrors?.length ?? 0) > 0).length;
         evmEnrichmentErrorRate = Math.round((errored / evmWallets.length) * 100) / 100;
-        if (evmEnrichmentErrorRate >= 0.5) {
+        if (evmEnrichmentErrorRate >= 0.2) {
           degradedReasons.push(
             `EVM swap-scan RPC errors affecting ${errored}/${evmWallets.length} wallets (${Math.round(evmEnrichmentErrorRate * 100)}%)`,
           );

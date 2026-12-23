@@ -25,6 +25,8 @@
     "migrate:optimism": "node scripts/cost-guard.mjs mainnet-execution && node scripts/migrate-optimism-mainnet.mjs",
     "wait:mainnet-fund": "node scripts/wait-and-deploy-mainnet.mjs",
     "compile:router": "node scripts/compile-router.mjs",
+    "compile:router-v2": "node scripts/compile-router-v2.mjs",
+    "build:unsigned-router-v2": "node scripts/compile-router-v2.mjs && node scripts/build-unsigned-mirror-router-v2-deploy.mjs",
     "pipeline:local": "node scripts/pipeline-local.mjs",
     "upload:kv": "node scripts/upload-kv.mjs",
     "preview:cf": "opennextjs-cloudflare build && opennextjs-cloudflare preview",

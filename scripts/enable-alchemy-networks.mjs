@@ -229,7 +229,9 @@ for (const [name, slug] of [
         {
           fromBlock: "0x0",
           toBlock: "latest",
-          toAddress: "0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24",
+          toAddress: name === "optimism"
+            ? "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45"
+            : "0x68B3465833fB72A70Ecdf485E0E4C7B259FF2A24",
           category: ["erc20"],
           maxCount: "0x3",
           order: "desc",

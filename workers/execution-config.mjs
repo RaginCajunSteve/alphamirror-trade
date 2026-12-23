@@ -26,14 +26,31 @@ const CHAIN_META = {
   },
 };
 
+function usableRouterAddress(addr) {
+  const trimmed = addr?.trim();
+  if (!trimmed || trimmed === "0x0000000000000000000000000000000000000000") {
+    return undefined;
+  }
+  return trimmed;
+}
+
+export function optimismMirrorRouterV2Address(env) {
+  return usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM_V2);
+}
+
 export function executionRouterAddress(chainKey, env) {
   const meta = CHAIN_META[chainKey];
   if (!meta) return undefined;
-  const addr = env[meta.routerVar]?.trim();
-  if (!addr || addr === "0x0000000000000000000000000000000000000000") {
-    return undefined;
+  if (chainKey === "optimism") {
+    return optimismMirrorRouterV2Address(env) ?? usableRouterAddress(env[meta.routerVar]);
   }
-  return addr;
+  return usableRouterAddress(env[meta.routerVar]);
+}
+
+export function optimismRouterCapability(env) {
+  if (optimismMirrorRouterV2Address(env)) return "swap-v2";
+  if (usableRouterAddress(env.NEXT_PUBLIC_MIRROR_ROUTER_OPTIMISM)) return "event-only";
+  return "none";
 }
 
 export function executionRpcUrlsFor(chainKey, env) {

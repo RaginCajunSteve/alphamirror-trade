@@ -22,7 +22,20 @@ function formatRiskAdj(s: { riskAdjRoi: number; tradeCount: number }): string {
   if (!Number.isFinite(s.riskAdjRoi) || s.tradeCount < 2) return "—";
   return `${s.riskAdjRoi.toFixed(2)}x`;
 }
+import type { Metadata } from "next";
 import type { Window } from "@/lib/types";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ address: string }>;
+}): Promise<Metadata> {
+  const { address } = await params;
+  return {
+    title: `Wallet ${formatAddress(address)}`,
+    alternates: { canonical: `/wallet/${address}` },
+  };
+}
 
 // Render on request so the Binance Web3 holdings card can read the KV snapshot filled by the sync job.
 export const dynamic = "force-dynamic";
@@ -171,15 +184,15 @@ export default async function WalletPage({
               ? "XRPL DEX trades (observed)"
               : isNonEvm
                 ? `${chainNames || "DEX"} swaps (observed)`
-                : "DEX swaps (recent RPC scan)"}
+                : "Closed trades (90d score)"}
           </p>
           <p className="mt-1 text-xl font-semibold">
             {isNonEvm
               ? observedTrades > 0
                 ? observedTrades.toLocaleString()
                 : "—"
-              : wallet.enrichment.live
-                ? wallet.enrichment.dexSwapCount.toLocaleString()
+              : observedTrades > 0
+                ? observedTrades.toLocaleString()
                 : "—"}
           </p>
         </div>
@@ -193,8 +206,9 @@ export default async function WalletPage({
           <div className="mt-3 flex flex-wrap gap-3">
             {wallet.enrichment.swapActivity.map((s) => (
               <span key={s.chain} className="rounded-lg border border-border px-3 py-1.5 text-xs">
-                {s.chain}: {s.dexSwaps ?? 0} DEX swaps · {s.recentTransfers ?? 0} moves ·{" "}
+                {s.chain}: {s.dexSwaps == null ? "—" : s.dexSwaps} DEX swaps · {s.recentTransfers == null ? "—" : s.recentTransfers} moves ·{" "}
                 {s.blocksScanned.toLocaleString()} blocks
+                {s.error ? ` · ${s.error}` : ""}
               </span>
             ))}
           </div>

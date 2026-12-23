@@ -106,6 +106,30 @@ async function getWalletTxCount(chain, wallet, env) {
   }
 }
 
+async function rpcRecentOutgoingTxHashes(chain, wallet, env, limit = 5) {
+  const client = getWatchClient(chain, env);
+  if (!client) return [];
+  const latest = await client.getBlockNumber();
+  const lookback = chain === "optimism" ? 1_800n : 300n;
+  const fromBlock = latest > lookback ? latest - lookback : 0n;
+  const padded = `0x${wallet.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`;
+  const logs = await client.getLogs({
+    fromBlock,
+    toBlock: latest,
+    topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", padded],
+  });
+  const hashes = [];
+  const seen = new Set();
+  for (const log of [...logs].reverse()) {
+    const hash = log.transactionHash;
+    if (!hash || seen.has(hash)) continue;
+    seen.add(hash);
+    hashes.push(hash);
+    if (hashes.length >= limit) break;
+  }
+  return hashes;
+}
+
 async function watcherTick(kv, env) {
   const mirrors = (await kvGet(kv, "mirrors.json", [])).filter((m) => m.status === "active");
   const state = await kvGet(kv, "watcher-state.json", {});
@@ -155,6 +179,17 @@ async function watcherTick(kv, env) {
           }
         } catch (err) {
           console.warn(`etherscan txlist ${chain}:${wallet.slice(0, 10)}…: ${err.message}`);
+        }
+      }
+      if (!entry.alphaTxHash) {
+        try {
+          const hashes = await rpcRecentOutgoingTxHashes(chain, wallet, env, Math.min(delta, 5));
+          if (hashes.length > 0) {
+            entry.txHashes = hashes;
+            entry.alphaTxHash = hashes[0];
+          }
+        } catch (err) {
+          console.warn(`rpc tx scan ${chain}:${wallet.slice(0, 10)}…: ${err.message ?? err}`);
         }
       }
 
@@ -228,10 +263,12 @@ async function keeperTick(kv, env) {
       if (execClients) {
         try {
           await executeBaseMirrorSwap({
-            entry, exec, ...execClients, routerAddress: execClients.router, apiKey: env.ZERO_EX_API_KEY,
+            entry, exec, ...execClients, routerAddress: execClients.router, apiKey: env.ZERO_EX_API_KEY, env,
           });
-        } catch {
+        } catch (err) {
           exec.status = "failed";
+          exec.error = err instanceof Error ? err.message : String(err);
+          console.error(`keeper execute failed chain=${entry.chain} mirror=${mirror.id}: ${exec.error}`);
         }
       }
 

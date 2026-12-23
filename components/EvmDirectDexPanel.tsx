@@ -161,17 +161,25 @@ export function EvmDirectDexPanel({
       setWalletChainHex(cfg.chainHex.toLowerCase());
     } catch (err: unknown) {
       const code = (err as { code?: number })?.code;
-      if (code === 4902 && chain === "avalanche") {
+      if (code === 4902 && (chain === "avalanche" || chain === "optimism")) {
         await provider.request({
           method: "wallet_addEthereumChain",
           params: [
-            {
-              chainId: cfg.chainHex,
-              chainName: "Avalanche C-Chain",
-              nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
-              rpcUrls: [cfg.rpcUrlPublic],
-              blockExplorerUrls: ["https://snowtrace.io"],
-            },
+            chain === "optimism"
+              ? {
+                  chainId: cfg.chainHex,
+                  chainName: "OP Mainnet",
+                  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+                  rpcUrls: [cfg.rpcUrlPublic],
+                  blockExplorerUrls: ["https://optimistic.etherscan.io"],
+                }
+              : {
+                  chainId: cfg.chainHex,
+                  chainName: "Avalanche C-Chain",
+                  nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
+                  rpcUrls: [cfg.rpcUrlPublic],
+                  blockExplorerUrls: ["https://snowtrace.io"],
+                },
           ],
         });
         setWalletChainHex(cfg.chainHex.toLowerCase());
