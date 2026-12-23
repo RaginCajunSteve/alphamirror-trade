@@ -29,6 +29,8 @@ export const mirrorMutation = z.object({
   id: mirrorId,
   ids: mirrorIds,
   alphaWallet: z.string().trim().regex(ALPHA_WALLET_RE),
+  // Optional shorthand: chain: "xrpl" targets an XRPL alpha wallet on the XRPL only.
+  chain: z.string().trim().min(1).max(32),
   mode: z.enum(["paper", "live"]),
   perTradeCapUsd: cap,
   dailyCapUsd: cap,

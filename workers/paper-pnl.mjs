@@ -11,6 +11,9 @@
 
 export const PAPER_COST_BPS = 30; // estimated swap fee + slippage, round trip (0.30%)
 export const PRICE_SOURCE = "alchemy-prices";
+export const XRPL_PRICE_SOURCE = "xrpl-dex-rlusd";
+const XRPL_PUBLIC_RPCS = ["https://xrplcluster.com", "https://s1.ripple.com:51234"];
+const RLUSD = { currency: "524C555344000000000000000000000000000000", issuer: "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De" };
 const TIMEOUT_MS = 8_000;
 const NATIVE_ADDRESS = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
@@ -72,6 +75,10 @@ export function paperAssetFor(entry, chain) {
   if (/^0x[0-9a-f]{40}$/.test(token)) {
     return { kind: "token", chain, tokenAddress: token, symbol: entry?.tokenSymbol ?? null };
   }
+  if (String(chain ?? "").toLowerCase() === "xrpl") {
+    // XRPL paper mirrors track XRP in USD (the traded pair is XRP against USD stablecoins).
+    return { kind: "native", chain: "xrpl", tokenAddress: null, symbol: "XRP" };
+  }
   const symbol = NATIVE_SYMBOL[chain] ?? null;
   return { kind: "native", chain, tokenAddress: null, symbol };
 }
@@ -87,12 +94,57 @@ async function fetchJson(fetchImpl, url, init) {
   return res.json();
 }
 
-/** Fetch current USD prices for a list of assets. Returns Map assetKey -> price|null. Never throws. */
+function amountValue(amt) {
+  if (typeof amt === "string") return Number(amt) / 1_000_000;
+  if (amt && typeof amt === "object") return Number(amt.value);
+  return NaN;
+}
+
+/**
+ * Live XRP/USD from the XRPL DEX XRP/RLUSD order book (RLUSD is a USD stablecoin).
+ * Best ask = cheapest RLUSD the book sells per XRP. Returns null on any failure.
+ */
+export async function fetchXrplXrpUsd(fetchImpl = fetch) {
+  for (const url of XRPL_PUBLIC_RPCS) {
+    try {
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          method: "book_offers",
+          params: [{ taker_gets: RLUSD, taker_pays: { currency: "XRP" }, limit: 5, ledger_index: "validated" }],
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      for (const offer of json?.result?.offers ?? []) {
+        const rlusd = amountValue(offer?.TakerGets);
+        const xrp = amountValue(offer?.TakerPays);
+        const funds = offer?.owner_funds === undefined ? rlusd : Number(offer.owner_funds);
+        if (!(rlusd > 0) || !(xrp > 0) || !(funds > 0)) continue;
+        const price = rlusd / xrp;
+        // Sanity band: reject obviously broken books rather than record a bad price.
+        if (price > 0.01 && price < 1000) return price;
+      }
+    } catch {
+      /* try next public node */
+    }
+  }
+  return null;
+}
+
+/**
+ * Fetch current USD prices for a list of assets. Returns Map assetKey -> price|null. Never throws.
+ * The returned Map also carries .sources (assetKey -> price source label) when a price was found.
+ */
 export async function fetchPaperPrices(assets, apiKey, fetchImpl = fetch) {
   const out = new Map();
+  const sources = new Map();
+  Object.defineProperty(out, "sources", { value: sources, enumerable: false });
   const list = [...new Map(assets.map((a) => [assetKey(a), a])).values()];
   for (const asset of list) out.set(assetKey(asset), null);
-  if (!apiKey || !list.length) return out;
+  if (!list.length) return out;
 
   const tokens = list.filter((a) => a.kind === "token" && ALCHEMY_PRICE_NETWORK[a.chain]);
   for (let i = 0; i < tokens.length; i += 25) {
@@ -111,14 +163,18 @@ export async function fetchPaperPrices(assets, apiKey, fetchImpl = fetch) {
             ALCHEMY_PRICE_NETWORK[a.chain] === row?.network &&
             a.tokenAddress === String(row?.address ?? "").toLowerCase(),
         ) ?? chunk.find((a) => a.tokenAddress === String(row?.address ?? "").toLowerCase());
-        if (match) out.set(assetKey(match), usdFrom(row?.prices));
+        if (match) {
+          const p = usdFrom(row?.prices);
+          out.set(assetKey(match), p);
+          if (p !== null) sources.set(assetKey(match), PRICE_SOURCE);
+        }
       }
     } catch {
       /* leave null -> unavailable */
     }
   }
 
-  const natives = list.filter((a) => a.kind !== "token" && a.symbol);
+  const natives = apiKey ? list.filter((a) => a.kind !== "token" && a.symbol) : [];
   const symbols = [...new Set(natives.map((a) => a.symbol))];
   if (symbols.length) {
     try {
@@ -132,12 +188,31 @@ export async function fetchPaperPrices(assets, apiKey, fetchImpl = fetch) {
       for (const row of json?.data ?? []) {
         bySymbol.set(String(row?.symbol ?? "").toUpperCase(), usdFrom(row?.prices));
       }
-      for (const asset of natives) out.set(assetKey(asset), bySymbol.get(asset.symbol) ?? null);
+      for (const asset of natives) {
+        const p = bySymbol.get(asset.symbol) ?? null;
+        out.set(assetKey(asset), p);
+        if (p !== null) sources.set(assetKey(asset), PRICE_SOURCE);
+      }
     } catch {
       /* leave null -> unavailable */
     }
   }
+  // XRP fallback: Alchemy Prices first (above), then the public XRPL DEX XRP/RLUSD book.
+  const xrpMissing = list.filter((a) => a.symbol === "XRP" && a.kind !== "token" && out.get(assetKey(a)) === null);
+  if (xrpMissing.length) {
+    const p = await fetchXrplXrpUsd(fetchImpl);
+    if (p !== null) {
+      for (const asset of xrpMissing) {
+        out.set(assetKey(asset), p);
+        sources.set(assetKey(asset), XRPL_PRICE_SOURCE);
+      }
+    }
+  }
   return out;
+}
+
+export function priceSourceOf(prices, asset) {
+  return prices?.sources?.get(assetKey(asset)) ?? PRICE_SOURCE;
 }
 
 export function assetKey(asset) {
@@ -145,7 +220,7 @@ export function assetKey(asset) {
 }
 
 /** Price fields for a brand-new paper fill. */
-export function paperEntryFields({ tradeUsd, asset, priceUsd, now = new Date() }) {
+export function paperEntryFields({ tradeUsd, asset, priceUsd, now = new Date(), priceSource = PRICE_SOURCE }) {
   const price = positive(priceUsd);
   const estimatedCostUsd = estimatedPaperCostUsd(tradeUsd);
   if (price === null) {
@@ -162,7 +237,7 @@ export function paperEntryFields({ tradeUsd, asset, priceUsd, now = new Date() }
     pnlUsd: markToMarketPnlUsd({ tradeUsd, entryPriceUsd: price, markPriceUsd: price, estimatedCostUsd }),
     entryPriceUsd: price,
     markPriceUsd: price,
-    priceSource: PRICE_SOURCE,
+    priceSource,
     paperAsset: asset.kind === "token" ? asset.tokenAddress : asset.symbol,
     estimatedCostUsd,
     markedAt: now.toISOString(),
@@ -202,7 +277,7 @@ export async function markPaperExecutions(executions, env, fetchImpl = fetch, no
     const cost = exec.estimatedCostUsd ?? estimatedPaperCostUsd(exec.tradeUsd);
     exec.estimatedCostUsd = cost;
     exec.markPriceUsd = price;
-    exec.priceSource = PRICE_SOURCE;
+    exec.priceSource = priceSourceOf(prices, asset);
     exec.markedAt = now.toISOString();
     exec.pnlUsd = markToMarketPnlUsd({
       tradeUsd: exec.tradeUsd,
