@@ -15,6 +15,14 @@ test("pi17 discovery success does not make stale leaderboard scores fresh", () =
   assert.ok(src.includes("if (elite)"));
 });
 
+test("pi17 failover decides takeover from EVM score time", () => {
+  const src = readFileSync(new URL("../app/api/ops/indexer-failover/route.ts", import.meta.url), "utf8");
+  assert.match(src, /const evmScored = evmScoredAt\(meta\);/);
+  assert.match(src, /shouldPi17TakeOver\(state, evmScored\)/);
+  assert.match(src, /evmScoredAt: evmScored,/);
+  assert.doesNotMatch(src, /shouldPi17TakeOver\(state, scoredAt\)/);
+});
+
 test("XRPL or TRON merge timestamp does not count as a fresh EVM score", () => {
   const merged = evmScoredAt({
     scoredAt: "2026-12-23T15:45:20.924Z",
