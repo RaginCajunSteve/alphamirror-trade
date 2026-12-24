@@ -5,7 +5,7 @@ Guidance for AI coding agents (Codex, Grok Build, Claude Code, Cursor) working i
 ## Project
 - Next.js app deployed to Cloudflare Workers via OpenNext (`.github/workflows/deploy-cloudflare.yml` deploys on push to `main`).
 - Background Workers live in `workers/` (keeper, indexer, support agent, support jobs, inbox/billing email, ops loop).
-- Checks: `npm run lint`, `npx tsc --noEmit -p .`, the `node --experimental-strip-types tests/*.test.mjs` commands listed in the workflow, and `npm run build`.
+- Checks: `npm run lint`, `npx tsc --noEmit -p .`, `node scripts/run-js-tests.mjs` (discovers every `tests/*.test.mjs` file), `node scripts/run-rust-tests.mjs` (`cargo test` for crates under `watchers/`), and `npm run build`.
 
 ## Safety rules
 - Never commit or print secrets (API keys, seeds, private keys, Cloudflare/Stripe tokens).
