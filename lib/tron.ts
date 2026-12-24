@@ -358,6 +358,31 @@ export function resolveTronToken(input: string): TronTokenInfo | null {
   return null;
 }
 
+/** Keep decimal typing smooth while dropping letters, scripts, and extra dots. */
+export function sanitizeDecimalAmountInput(raw: string, maxLen = 32): string {
+  let next = "";
+  let sawDot = false;
+  for (const ch of raw) {
+    if (ch >= "0" && ch <= "9") {
+      next += ch;
+    } else if (ch === "." && !sawDot) {
+      next += ch;
+      sawDot = true;
+    }
+    if (next.length >= maxLen) break;
+  }
+  return next;
+}
+
+/** True when the amount can be quoted: a positive decimal, including in-progress values like "1.". */
+export function isQuotableDecimalAmount(amountStr: string): boolean {
+  const clean = amountStr.trim();
+  if (!clean || clean === ".") return false;
+  if (!/^\d+(?:\.\d*)?$/.test(clean)) return false;
+  const value = Number(clean.endsWith(".") ? clean.slice(0, -1) : clean);
+  return Number.isFinite(value) && value > 0;
+}
+
 export function parseDecimalToBaseUnits(amountStr: string, decimals: number): bigint | null {
   const clean = amountStr.trim();
   if (!/^\d+(?:\.\d+)?$/.test(clean)) return null;

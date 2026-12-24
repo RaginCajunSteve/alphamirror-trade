@@ -16,7 +16,7 @@ import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
 import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress } from "@/lib/scoring";
-import { isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { detectAddressChain, isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import type { Metadata } from "next";
 
 export async function generateMetadata({
@@ -25,6 +25,7 @@ export async function generateMetadata({
   params: Promise<{ address: string }>;
 }): Promise<Metadata> {
   const { address } = await params;
+  if (!detectAddressChain(address)) notFound();
   return {
     title: `Copy ${formatAddress(address)}`,
     alternates: { canonical: `/copy/${address}` },
@@ -53,6 +54,7 @@ export default async function CopyWalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+  if (!detectAddressChain(address)) notFound();
 
   if (isStellarAddress(address)) {
     return (

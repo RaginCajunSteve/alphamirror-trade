@@ -9,7 +9,7 @@ import { StrategyPlaybook } from "@/components/StrategyPlaybook";
 import { SolanaWalletView } from "@/components/SolanaWalletView";
 import { TronWalletView } from "@/components/TronWalletView";
 import { StellarWalletView } from "@/components/StellarWalletView";
-import { isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { detectAddressChain, isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { chainLabels } from "@/lib/seed-data";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
@@ -38,6 +38,7 @@ export async function generateMetadata({
   params: Promise<{ address: string }>;
 }): Promise<Metadata> {
   const { address } = await params;
+  if (!detectAddressChain(address)) notFound();
   return walletMetadata(address);
 }
 
@@ -66,6 +67,7 @@ export default async function WalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+  if (!detectAddressChain(address)) notFound();
   if (isStellarAddress(address)) {
     return (
       <div className="space-y-8">
