@@ -25,51 +25,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
+      - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run lint
       - run: npx tsc --noEmit -p .
-      - run: node workers/lowest-cost/test.mjs
-      - run: node workers/lowest-cost/test-bsc.mjs
-      - run: node workers/lowest-cost/test-solana-e2e.mjs
-      - run: node --experimental-strip-types tests/validation.test.mjs
-      - run: node --experimental-strip-types tests/auth-and-mirrors.test.mjs
-      - run: node --experimental-strip-types tests/leaderboard-cache.test.mjs
-      - run: node --experimental-strip-types tests/keeper-process-queue.test.mjs
-      - run: node --experimental-strip-types tests/indexer-shared-parity.test.mjs
-      - run: node --experimental-strip-types --test tests/retired-blast.test.mjs
-      - run: node --experimental-strip-types tests/indexer-failover.test.mjs
-      - run: node --experimental-strip-types --test tests/alchemy-transfers.test.mjs
-      - run: node --experimental-strip-types --test tests/alchemy-platform.test.mjs
-      - run: node --experimental-strip-types tests/xrpl-support.test.mjs
-      - run: node --experimental-strip-types --test tests/xrpl-ai-support.test.mjs
-      - run: node --experimental-strip-types --test tests/xrpl-dex-quote.test.mjs
-      - run: node --experimental-strip-types --test tests/wallet-stats-csp.test.mjs
-      - run: node --experimental-strip-types --test tests/binance-ai-skills.test.mjs
-      - run: node --experimental-strip-types --test tests/binance-bsc-leaderboard.test.mjs
-      - run: node --experimental-strip-types --test tests/optimism-mirror-v2.test.mjs
-      - run: node --experimental-strip-types --test tests/status-stale.test.mjs
-      - run: node --experimental-strip-types --test tests/client-signed-optimism.test.mjs
-      - run: node --experimental-strip-types --test tests/base-swap.test.mjs
-      - run: node --experimental-strip-types --test tests/e2e-audit-fixes-ui.test.mjs
-      - run: node --experimental-strip-types --test tests/mirror-router-v2.test.mjs
-      - run: node --experimental-strip-types --test tests/arbitrum-router-v2-config.test.mjs
-      - run: node --experimental-strip-types --test tests/base-arbitrum-v2-keeper.test.mjs
-      - run: node --experimental-strip-types --test tests/e2e-audit-fixes-pipeline.test.mjs
-      - run: node --experimental-strip-types --test tests/xrpl-paper-trading.test.mjs
-      - run: node --experimental-strip-types --test tests/wallet-signin-mobile.test.mjs
-      - run: node --experimental-strip-types --test tests/paymaster-eip5792.test.mjs
-      - run: node --experimental-strip-types --test tests/share-loops.test.mjs
-      - run: node --experimental-strip-types --test tests/stage1-multi-wallet.test.mjs
-      - run: node --experimental-strip-types --test tests/webhook-keeper-trigger.test.mjs
-      - run: node --experimental-strip-types --test tests/fuzz-fixes-30-36.test.mjs
+      - name: Run all JS tests
+        run: node scripts/run-js-tests.mjs
+      - name: Run Rust watcher tests
+        run: node scripts/run-rust-tests.mjs
+
+  detect-background-worker-changes:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.detect.outputs.should_deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: node scripts/detect-background-worker-changes.mjs
+
 
   deploy-main-app:
     needs: checks
-    if: github.event.inputs.deploy_main != 'false'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_main != 'false')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -110,8 +99,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   deploy-background-workers:
-    needs: checks
-    if: github.event.inputs.deploy_background == 'true' || (github.event_name == 'push' && contains(github.event.head_commit.modified, 'workers/'))
+    needs: [checks, detect-background-worker-changes]
+    if: >
+      always() &&
+      needs.checks.result == 'success' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_background == 'true') ||
+        (github.event_name == 'push' && needs.detect-background-worker-changes.outputs.should_deploy == 'true')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -127,7 +122,7 @@ jobs:
         run: npm ci
 
       # These are independent background Workers.
-      # Deploy only when needed (manual trigger or when their code changes).
+      # Deploy on manual trigger, or when workers/, shared worker imports, or worker configs change.
       - name: Deploy keeper (cron pipeline)
         if: always()
         run: npm run deploy:keeper
@@ -143,19 +138,27 @@ jobs:
           ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
           ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
 
-      - name: Deploy support + jobs
+      - name: Deploy support
         if: always()
-        run: |
-          npm run deploy:support || true
-          npm run deploy:support-jobs || true
+        run: npm run deploy:support
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-      - name: Deploy email workers
+      - name: Deploy support jobs
         if: always()
-        run: |
-          npm run deploy:inbox-email || true
-          npm run deploy:billing-email || true
+        run: npm run deploy:support-jobs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Deploy inbox email worker
+        if: always()
+        run: npm run deploy:inbox-email
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Deploy billing email worker
+        if: always()
+        run: npm run deploy:billing-email
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
@@ -210,6 +213,7 @@ jobs:
 #
 # 4. Run deploys:
 #    - Normal push to main → deploys the main app.
+#    - Background workers deploy on push when workers/, shared worker imports, or worker configs change.
 #    - Manual "workflow_dispatch" with deploy_background=true for the supporting workers.
 #
 # This setup means all production website files and operation live on Cloudflare.
