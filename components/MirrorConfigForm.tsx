@@ -7,6 +7,7 @@ import { EvmWalletPicker } from "@/components/WalletConnectButton";
 import { useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import {
   useAccount,
+  useConnectorClient,
   useSwitchChain,
   useWriteContract,
   usePublicClient,
@@ -44,6 +45,17 @@ import type { ExecutionChainConfig } from "@/lib/execution-config";
 import { isXrplAddress } from "@/lib/validation";
 import { DisclaimerBanner } from "./DisclaimerBanner";
 import { switchToBscForTarget } from "@/lib/bsc-wallet-switch";
+import {
+  BATCH_SETUP_CHAIN_IDS,
+  BatchSetupError,
+  buildSendCallsRequest,
+  buildSetupCalls,
+  fetchSponsorshipAvailability,
+  getChainCapabilities,
+  sendSetupBatch,
+  type ChainCapabilities,
+  type Eip1193Like,
+} from "@/lib/eip5792";
 
 const ALL_CHAINS: Chain[] = WATCH_CHAINS;
 
@@ -136,6 +148,39 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
 
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
+  const { data: connectorClient } = useConnectorClient();
+  const [sponsorship, setSponsorship] = useState<{ enabled: boolean; chains: number[] }>({
+    enabled: false,
+    chains: [],
+  });
+  const [capabilities, setCapabilities] = useState<Record<number, ChainCapabilities>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchSponsorshipAvailability().then((value) => {
+      if (!cancelled) setSponsorship(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const provider = connectorClient?.transport as Eip1193Like | undefined;
+    if (!provider?.request || !address?.startsWith("0x")) {
+      setCapabilities({});
+      return;
+    }
+    void Promise.all(
+      BATCH_SETUP_CHAIN_IDS.map(async (id) => [id, await getChainCapabilities(provider, address, id)] as const),
+    ).then((entries) => {
+      if (!cancelled) setCapabilities(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [connectorClient, address]);
 
   function toggleChain(chain: Chain) {
     setChains((prev) =>
@@ -143,9 +188,85 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
     );
   }
 
+  function batchEligible(cfg: ExecutionChainConfig) {
+    const id = cfg.viemChain.id;
+    return (BATCH_SETUP_CHAIN_IDS as readonly number[]).includes(id) && capabilities[id]?.atomic === true;
+  }
+
+  function sponsoredEligible(cfg: ExecutionChainConfig) {
+    const id = cfg.viemChain.id;
+    return (
+      batchEligible(cfg) &&
+      capabilities[id]?.paymaster === true &&
+      sponsorship.enabled &&
+      sponsorship.chains.includes(id)
+    );
+  }
+
+  /** Tries the EIP-5792 one-confirmation batch. Returns false when the caller should use the sequential flow. */
+  async function tryBatchedSetupForChain(cfg: ExecutionChainConfig, routerAddress: `0x${string}`) {
+    const provider = connectorClient?.transport as Eip1193Like | undefined;
+    if (!provider?.request || !batchEligible(cfg)) return false;
+
+    setTxStep(`Switch to ${cfg.label}...`);
+    if (chainId !== cfg.viemChain.id) {
+      await switchChainAsync({ chainId: cfg.viemChain.id });
+    }
+
+    const calls = buildSetupCalls({
+      routerAddress,
+      alphaWallet,
+      usdcAddress: cfg.usdcAddress,
+      wethAddress: WETH_BY_CHAIN[cfg.chainKey],
+      perTradeCap,
+      dailyCap,
+      userRatio,
+      slippageBps,
+      includeV2Steps: isV2SwapChain(cfg.chainKey),
+      normalizeAddress: (value) => getAddress(value.toLowerCase() as `0x${string}`),
+    });
+    const sponsored = sponsoredEligible(cfg);
+    const paymasterUrl =
+      sponsored && typeof window !== "undefined" ? `${window.location.origin}/api/paymaster` : undefined;
+
+    const attempt = async (url?: string) => {
+      setTxStep(
+        url
+          ? `Confirm 1-click gas-sponsored setup on ${cfg.label} (check your phone)...`
+          : `Confirm 1-click setup on ${cfg.label} (check your phone)...`,
+      );
+      await sendSetupBatch(
+        provider,
+        buildSendCallsRequest({ from: address, chainId: cfg.viemChain.id, calls, paymasterUrl: url }),
+      );
+    };
+
+    try {
+      await attempt(paymasterUrl);
+      return true;
+    } catch (err) {
+      if (err instanceof BatchSetupError && err.kind === "unsupported") {
+        if (paymasterUrl) {
+          // Sponsorship rejected/unsupported by the wallet: retry the same batch without it.
+          try {
+            await attempt(undefined);
+            return true;
+          } catch (retryErr) {
+            if (retryErr instanceof BatchSetupError && retryErr.kind === "unsupported") return false;
+            throw retryErr;
+          }
+        }
+        return false;
+      }
+      throw err;
+    }
+  }
+
   async function submitOnChainForChain(cfg: ExecutionChainConfig) {
     const routerAddress = getMirrorRouterAddressForChain(cfg.chainKey);
     if (!routerAddress) return;
+
+    if (await tryBatchedSetupForChain(cfg, routerAddress)) return;
 
     setTxStep(`Switch to ${cfg.label}...`);
     if (chainId !== cfg.viemChain.id) {
@@ -422,6 +543,23 @@ function MirrorForm({ address, alphaWallet }: { address: string; alphaWallet: st
               : "on-chain txs pending MirrorRouter deployment for selected chains"}
           </p>
           <p>{liveMirrorSetupCopy()}</p>
+          {liveExecutionChainsWithRouter(chains).some((cfg) => batchEligible(cfg)) && (
+            <p className="text-xs text-accent">
+              {liveExecutionChainsWithRouter(chains).some((cfg) => sponsoredEligible(cfg))
+                ? "1-click gas-sponsored setup available: your wallet can confirm all setup steps on " +
+                  liveExecutionChainsWithRouter(chains)
+                    .filter((cfg) => sponsoredEligible(cfg))
+                    .map((cfg) => cfg.label)
+                    .join(", ") +
+                  " in one confirmation with network fees sponsored."
+                : "1-click setup available: your wallet can confirm all setup steps on " +
+                  liveExecutionChainsWithRouter(chains)
+                    .filter((cfg) => batchEligible(cfg))
+                    .map((cfg) => cfg.label)
+                    .join(", ") +
+                  " in one confirmation."}
+            </p>
+          )}
           {liveExecutionChainsWithRouter(chains).map((cfg) => (
             <p key={cfg.chainKey} className="font-mono text-xs">
               {cfg.label} router: {getMirrorRouterAddressForChain(cfg.chainKey)}
