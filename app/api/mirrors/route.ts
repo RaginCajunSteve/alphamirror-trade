@@ -6,7 +6,7 @@ import {
   upsertMirror,
 } from "@/lib/storage";
 import { defaultLiveMirrorChainKeys } from "@/lib/execution-config";
-import { mirrorIds, mirrorMutation, XRPL_ADDRESS_RE } from "@/lib/validation";
+import { isStellarAddress, mirrorIds, mirrorMutation, STELLAR_ADDRESS_RE, XRPL_ADDRESS_RE } from "@/lib/validation";
 import type { MirrorConfig } from "@/lib/types";
 import {
   authError,
@@ -107,6 +107,28 @@ export async function POST(request: Request) {
     return error("XRPL alpha wallets require allowedChains to include xrpl", 400);
   }
 
+  // Stellar G... alpha wallets are paper-only: default allowedChains ["stellar"], reject live mode.
+  const stellarTarget = STELLAR_ADDRESS_RE.test(alphaWallet);
+  if (stellarTarget && !isStellarAddress(alphaWallet)) {
+    return error("Invalid Stellar G... alpha wallet (checksum mismatch)", 400);
+  }
+  if (requestedChain === "stellar" && !stellarTarget) {
+    return error("chain stellar requires a Stellar G... alpha wallet", 400);
+  }
+  if (stellarTarget && requestedChain && requestedChain !== "stellar") {
+    return error("Stellar alpha wallets can only be mirrored on chain stellar", 400);
+  }
+  let mirrorChains = chains;
+  if (stellarTarget) {
+    if (mode === "live") {
+      return error("Stellar mirrors are paper-only; live Stellar execution is not available", 400);
+    }
+    mirrorChains = auth.body.allowedChains ?? (["stellar"] as MirrorConfig["allowedChains"]);
+    if (!mirrorChains.includes("stellar")) {
+      return error("Stellar alpha wallets require allowedChains to include stellar", 400);
+    }
+  }
+
   if (mode === "live") {
     const denied = await requirePro(auth.session.sub);
     if (denied) return denied;
@@ -121,7 +143,7 @@ export async function POST(request: Request) {
     perTradeCapUsd,
     dailyCapUsd,
     userRatioPct,
-    allowedChains: chains,
+    allowedChains: mirrorChains,
     denylistTokens: [],
     createdAt: new Date().toISOString(),
   };

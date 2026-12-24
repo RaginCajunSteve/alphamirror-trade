@@ -14,6 +14,7 @@ const ZERO_CHAIN_WEIGHTS: Record<Chain, number> = {
   xrpl: 0,
   solana: 0,
   tron: 0,
+  stellar: 0,
 };
 
 function chainWeights(partial: Partial<Record<Chain, number>>): Record<Chain, number> {
@@ -197,6 +198,7 @@ export const chainLabels: Record<Chain, string> = {
   xrpl: "XRPL",
   solana: "Solana",
   tron: "TRON",
+  stellar: "Stellar",
 };
 
 /** Fallback homepage stats when the daily indexer has not run yet. */

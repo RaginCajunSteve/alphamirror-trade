@@ -615,7 +615,7 @@ function Dashboard({ address }: { address: string }) {
                   {formatAddress(e.alphaWallet)}
                 </Link>
                 <span className="text-muted">
-                  {e.chain === "xrpl" ? "XRPL" : e.chain} · {e.mode}
+                  {e.chain === "xrpl" ? "XRPL" : e.chain === "stellar" ? "Stellar" : e.chain} · {e.mode}
                   {e.chain === "xrpl" && e.mode === "paper" && (
                     <span className="ml-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-300">
                       Paper / Simulated — no on-chain XRPL transaction

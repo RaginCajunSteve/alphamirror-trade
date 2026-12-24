@@ -180,7 +180,7 @@ function drawdownFromCurve(curve: EquityPoint[]): number {
 
 const ZERO_WEIGHTS: Record<Chain, number> = {
   ethereum: 0, base: 0, arbitrum: 0, polygon: 0, unichain: 0, linea: 0,
-  optimism: 0, bsc: 1, avalanche: 0, scroll: 0, xrpl: 0, solana: 0, tron: 0,
+  optimism: 0, bsc: 1, avalanche: 0, scroll: 0, xrpl: 0, solana: 0, tron: 0, stellar: 0,
 };
 
 export function mapBinanceRow(row: BinanceRow, period: string, window: Window): BinanceBscWallet | null {

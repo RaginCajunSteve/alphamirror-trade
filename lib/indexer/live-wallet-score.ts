@@ -6,7 +6,7 @@ import { inferStrategy } from "../../workers/indexer/strategy.mjs";
 
 const ZERO_CHAIN_WEIGHTS: Record<Chain, number> = {
   ethereum: 0, base: 0, arbitrum: 0, polygon: 0, unichain: 0, linea: 0,
-  optimism: 0, bsc: 0, avalanche: 0, scroll: 0, xrpl: 0, solana: 0, tron: 0,
+  optimism: 0, bsc: 0, avalanche: 0, scroll: 0, xrpl: 0, solana: 0, tron: 0, stellar: 0,
 };
 
 function emptyScore(address: string, window: Window): WalletScore {

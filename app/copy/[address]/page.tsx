@@ -8,6 +8,7 @@ import { LiveMirrorGuide } from "@/components/LiveMirrorGuide";
 import { MirrorConfigForm } from "@/components/MirrorConfigForm";
 import { SolanaCopyPanel } from "@/components/SolanaCopyPanel";
 import { XrplCopyPanel } from "@/components/XrplCopyPanel";
+import { StellarCopyPanel } from "@/components/StellarCopyPanel";
 import { EvmDirectDexPanel } from "@/components/EvmDirectDexPanel";
 import { TronDirectDexPanel } from "@/components/TronDirectDexPanel";
 import { isDirectDexChain, type DirectDexChain } from "@/lib/lowest-cost/evm-direct-dex";
@@ -15,7 +16,7 @@ import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
 import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress } from "@/lib/scoring";
-import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import type { Metadata } from "next";
 
 export async function generateMetadata({
@@ -52,6 +53,31 @@ export default async function CopyWalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+
+  if (isStellarAddress(address)) {
+    return (
+      <>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm text-muted">Copy Stellar wallet</p>
+            <h1 className="mt-1 font-mono text-2xl font-bold">{formatAddress(address)}</h1>
+            <p className="mt-1 break-all font-mono text-xs text-muted">{address}</p>
+          </div>
+          <Link
+            href={"/wallet/" + address}
+            className="rounded-xl border border-border px-4 py-2 text-sm text-muted hover:text-foreground"
+          >
+            ← Back to wallet
+          </Link>
+        </div>
+        <StellarCopyPanel alphaAddress={address} />
+      </div>
+      <LegalNotice action="connecting your wallet or signing a transaction" />
+      <DisclaimerBanner compact />
+    </>
+  );
+  }
 
   if (isTronAddress(address)) {
     return (
