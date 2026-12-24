@@ -78,7 +78,7 @@ async function latestAlchemyRouterActivity(chain, address, env) {
       order: "desc",
       withMetadata: true,
       ...filter,
-    });
+    }, { env });
     for (const row of rows) latest = Math.max(latest, transferTimestamp(row));
   }
   return latest;

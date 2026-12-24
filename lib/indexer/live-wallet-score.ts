@@ -43,8 +43,8 @@ export async function scoreEvmWalletFromTransfers(
     };
     try {
       const [outbound, inbound] = await Promise.all([
-        alchemyPaginateAssetTransfers(baseUrl, { ...common, fromAddress: address }, { limit: 80, maxPages: 1, pageSize: 80, timeoutMs: 8_000 }),
-        alchemyPaginateAssetTransfers(baseUrl, { ...common, toAddress: address }, { limit: 80, maxPages: 1, pageSize: 80, timeoutMs: 8_000 }),
+        alchemyPaginateAssetTransfers(baseUrl, { ...common, fromAddress: address }, { limit: 80, maxPages: 1, pageSize: 80, timeoutMs: 8_000, chainKey: chain, env }),
+        alchemyPaginateAssetTransfers(baseUrl, { ...common, toAddress: address }, { limit: 80, maxPages: 1, pageSize: 80, timeoutMs: 8_000, chainKey: chain, env }),
       ]);
       transfers.push(...mergeAlchemyTransfers([...outbound.transfers, ...inbound.transfers], chain, 80));
     } catch {

@@ -123,12 +123,16 @@ async function fetchAlchemyChainHistory(
         maxPages: 1,
         pageSize: PER_CHAIN_LIMIT,
         timeoutMs: 8_000,
+        chainKey: chain,
+        env,
       }),
       alchemyPaginateAssetTransfers(baseUrl, { ...common, toAddress: address }, {
         limit: PER_CHAIN_LIMIT,
         maxPages: 1,
         pageSize: PER_CHAIN_LIMIT,
         timeoutMs: 8_000,
+        chainKey: chain,
+        env,
       }),
     ]);
     return [...outbound.transfers, ...inbound.transfers];
