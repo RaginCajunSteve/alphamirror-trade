@@ -55,6 +55,7 @@ jobs:
           AFTER_SHA: ${{ github.sha }}
         run: node scripts/detect-background-worker-changes.mjs
 
+
   deploy-main-app:
     needs: checks
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_main != 'false')

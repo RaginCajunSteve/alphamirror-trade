@@ -20,6 +20,7 @@ import {
 } from "@/lib/alchemy-webhook";
 import { LEADERBOARD_KV_KEYS } from "@/lib/indexer/constants";
 import { buildWebhookQueueEntries } from "@/lib/mirror-queue-dedupe.mjs";
+import { scheduleKeeperTrigger } from "@/lib/keeper-trigger";
 
 const QUEUE_LIMIT = 100;
 
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
 
-  const { kv } = await getDataContext();
+  const { kv, waitUntil } = await getDataContext();
   const ids = webhookEventIds(payload);
   let duplicate = false;
   if (kv) {
@@ -198,6 +199,13 @@ export async function POST(request: NextRequest) {
         queued = entries.length;
       }
     }
+  }
+
+  // Process newly queued signals now via the keeper service binding instead of waiting
+  // for the 2-minute cron. Runs after the response (waitUntil); failures are ignored
+  // because the cron sweep remains the fallback. Duplicates/ignored events never trigger.
+  if (queued > 0) {
+    await scheduleKeeperTrigger(queued, { waitUntil });
   }
 
   return NextResponse.json({
