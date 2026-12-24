@@ -213,7 +213,7 @@ export function StellarWalletView({ address, showCopyLink = true }: { address: s
                       {p.timestamp ? new Date(p.timestamp).toLocaleString() : ""}
                       {p.explorerUrl && (
                         <div>
-                          <a href={p.explorerUrl} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                          <a href={p.explorerUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 min-w-6 items-center justify-end text-accent hover:underline">
                             View tx ↗
                           </a>
                         </div>

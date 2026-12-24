@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
+import { LocalTimestamp } from "@/components/LocalTimestamp";
 import { getSiteStats } from "@/lib/indexer/meta";
 import {
   leaderboardChainsLabel,
@@ -67,7 +68,7 @@ export default async function HomePage() {
 
       {stats.scoredAt && (
         <p className="text-center text-xs text-muted">
-          Leaderboard scores updated {new Date(stats.scoredAt).toLocaleString()}
+          Leaderboard scores updated <LocalTimestamp iso={stats.scoredAt} />
           {stats.source === "indexer-live" ? " · live indexer" : ""}
         </p>
       )}

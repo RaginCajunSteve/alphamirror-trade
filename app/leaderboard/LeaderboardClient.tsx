@@ -9,25 +9,16 @@ import { ShareBar } from "@/components/ShareBar";
 import { MIN_VOLUME_USD } from "@/lib/indexer/constants";
 import type { Chain, Window } from "@/lib/types";
 import type { LeaderboardResponse } from "@/lib/indexer/leaderboard";
+import {
+  countWalletsByChain,
+  filterLeaderboardWallets,
+  leaderboardChainFilters,
+  parseLeaderboardChainParam,
+  type LeaderboardChainFilter,
+} from "@/lib/leaderboard-view";
 
 const windows: Window[] = ["30d", "90d", "180d"];
-const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
-  { key: "all", label: "All chains" },
-  { key: "solana", label: "Solana" },
-  { key: "tron", label: "TRON" },
-  { key: "xrpl", label: "XRPL" },
-  { key: "stellar", label: "Stellar" },
-  { key: "base", label: "Base" },
-  { key: "ethereum", label: "Ethereum" },
-  { key: "arbitrum", label: "Arbitrum" },
-  { key: "polygon", label: "Polygon" },
-  { key: "optimism", label: "Optimism" },
-  { key: "bsc", label: "BSC" },
-  { key: "avalanche", label: "Avalanche" },
-  { key: "unichain", label: "Unichain" },
-  { key: "linea", label: "Linea" },
-  { key: "scroll", label: "Scroll" },
-];
+const chainFilters = leaderboardChainFilters();
 
 const CLIENT_CACHE_TTL_MS = 2 * 60_000;
 const clientLeaderboardCache = new Map<
@@ -54,7 +45,7 @@ async function fetchLeaderboard(window: Window): Promise<LeaderboardResponse> {
 
 export default function LeaderboardClient() {
   const [currentWindow, setCurrentWindow] = useState<Window>("90d");
-  const [chainFilter, setChainFilter] = useState<"all" | Chain>("all");
+  const [chainFilter, setChainFilter] = useState<LeaderboardChainFilter>("all");
   const [data, setData] = useState<LeaderboardResponse | null>(() => {
     return clientLeaderboardCache.get("90d")?.data ?? null;
   });
@@ -107,12 +98,8 @@ export default function LeaderboardClient() {
     );
     const raw = params.get("window") as Window | null;
     const initial = windows.includes(raw as Window) ? (raw as Window) : "90d";
-    const rawChain = params.get("chain")?.toLowerCase() ?? "all";
-    const matchedChain = rawChain === "blast"
-      ? "all"
-      : (chainFilters.find((f) => f.key === rawChain)?.key ?? "all");
     setCurrentWindow(initial);
-    setChainFilter(matchedChain);
+    setChainFilter(parseLeaderboardChainParam(params.get("chain")));
     loadWindow(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -130,26 +117,16 @@ export default function LeaderboardClient() {
 
   const displayWindow = data?.window ?? currentWindow;
 
-  const chainCounts = new Map<Chain, number>();
-  if (data) {
-    for (const w of data.wallets) {
-      for (const c of w.chainsActive) {
-        chainCounts.set(c, (chainCounts.get(c) ?? 0) + 1);
-      }
-    }
-  }
-  const visibleChainFilters = data
-    ? chainFilters.filter(
-        (f) => f.key === "all" || (chainCounts.get(f.key) ?? 0) > 0 || f.key === chainFilter,
-      )
-    : chainFilters;
+  const chainCounts = data ? countWalletsByChain(data.wallets) : new Map<Chain, number>();
+  const visibleChainFilters = chainFilters;
+  const visibleWallets = data ? filterLeaderboardWallets(data.wallets, chainFilter) : [];
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Top ROI leaderboard</h1>
         <p className="mt-2 text-muted">
-          {data ? `${data.wallets.length} ranked wallets` : "Ranked wallets"} by return on investment. Requires ≥5 closed USD-denominated
+          {data ? `${visibleWallets.length} ranked wallets` : "Ranked wallets"} by return on investment. Requires ≥5 closed USD-denominated
           trades, ≥${MIN_VOLUME_USD} volume, and positive ROI in the selected window.
         </p>
         <p className="mt-1 text-sm text-accent">
@@ -212,8 +189,8 @@ export default function LeaderboardClient() {
               }`}
             >
               {f.label}
-              {data && f.key !== "all" && (chainCounts.get(f.key) ?? 0) > 0 ? (
-                <span className="ml-1.5 text-xs opacity-75">({chainCounts.get(f.key)})</span>
+              {data && f.key !== "all" ? (
+                <span className="ml-1.5 text-xs opacity-75">({chainCounts.get(f.key) ?? 0})</span>
               ) : null}
             </button>
           ))}
@@ -244,12 +221,15 @@ export default function LeaderboardClient() {
         </div>
       )}
 
-      {data && data.wallets.length === 0 && (
+      {data && visibleWallets.length === 0 && (
         <div className="rounded-2xl border border-border bg-surface p-8 text-center">
-          <p className="text-lg font-medium">No qualifying wallets yet</p>
+          <p className="text-lg font-medium">
+            {chainFilter === "all" ? "No qualifying wallets yet" : "No qualifying wallets for this chain"}
+          </p>
           <p className="mt-2 text-sm text-muted">
-            The indexer scans hundreds of live traders daily. Wallets need measurable
-            stable/WETH/BTC round-trips with positive ROI — no seed data, no filler.
+            {chainFilter === "all"
+              ? "The indexer scans hundreds of live traders daily. Wallets need measurable stable/WETH/BTC round-trips with positive ROI — no seed data, no filler."
+              : "No ranked wallets currently match this chain filter. Try another chain or check back after the next indexer run."}
           </p>
           {data.scoredAt && (
             <p className="mt-4 text-xs text-muted">
@@ -259,16 +239,9 @@ export default function LeaderboardClient() {
         </div>
       )}
 
-      {data && data.wallets.length > 0 && (
+      {data && visibleWallets.length > 0 && (
         <div className={`transition-opacity duration-150 ${updating ? "opacity-65" : "opacity-100"}`}>
-          <LeaderboardTable
-            wallets={
-              chainFilter === "all"
-                ? data.wallets
-                : data.wallets.filter((w) => w.chainsActive.includes(chainFilter))
-            }
-            window={displayWindow}
-          />
+          <LeaderboardTable wallets={visibleWallets} window={displayWindow} />
         </div>
       )}
       <ShareBar kind="leaderboard" path="/leaderboard" chain={chainFilter === "all" ? null : chainFilter} />

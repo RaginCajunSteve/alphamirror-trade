@@ -64,6 +64,7 @@ jobs:
       - run: node --experimental-strip-types --test tests/paymaster-eip5792.test.mjs
       - run: node --experimental-strip-types --test tests/share-loops.test.mjs
       - run: node --experimental-strip-types --test tests/stage1-multi-wallet.test.mjs
+      - run: node --experimental-strip-types --test tests/fuzz-fixes-30-36.test.mjs
 
   deploy-main-app:
     needs: checks

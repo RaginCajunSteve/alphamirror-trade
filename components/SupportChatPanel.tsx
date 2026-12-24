@@ -74,7 +74,11 @@ function ChatPanelConnected({
                 : "Connecting…"}
           </p>
         </div>
-        <button onClick={onClose} className="text-muted hover:text-foreground text-sm">
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md px-2 py-1 text-sm text-muted hover:text-foreground"
+        >
           Close
         </button>
       </div>

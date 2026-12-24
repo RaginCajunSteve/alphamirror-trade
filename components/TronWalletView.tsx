@@ -225,7 +225,7 @@ export function TronWalletView({ address }: { address: string }) {
                             href={tx.explorerUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-accent hover:underline"
+                            className="inline-flex min-h-6 min-w-6 items-center justify-end text-accent hover:underline"
                           >
                             View tx ↗
                           </a>

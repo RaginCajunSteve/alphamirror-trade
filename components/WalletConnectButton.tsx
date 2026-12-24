@@ -84,8 +84,13 @@ export function EvmWalletPicker({
   const [mobile, setMobile] = useState(false);
   const [inAppBrowser, setInAppBrowser] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  // WalletConnect is registered only in the browser (see lib/wagmi-config.ts), so the
+  // connector list differs between SSR and the first client render. Keep a stable
+  // placeholder until mount so /dashboard and EVM /copy pages hydrate cleanly.
+  const [pickerReady, setPickerReady] = useState(false);
 
   useEffect(() => {
+    setPickerReady(true);
     // Extensions can announce (EIP-6963) or inject shortly after hydration.
     const refresh = () => {
       const hasEvm = hasInjectedEvm();
@@ -131,6 +136,15 @@ export function EvmWalletPicker({
   const activeId = pendingId ?? activeConnector?.uid ?? activeConnector?.id;
   const row =
     "flex w-full items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left text-sm hover:border-accent/60 transition-colors disabled:opacity-50";
+
+  if (!pickerReady) {
+    return (
+      <div className="space-y-2" aria-busy="true" data-wallet-picker="pending">
+        <div className="h-[46px] animate-pulse rounded-lg border border-border bg-surface-2" />
+        <div className="h-[46px] animate-pulse rounded-lg border border-border bg-surface-2" />
+      </div>
+    );
+  }
 
   const options: PickerOption<Connector>[] = buildEvmPickerOptions<Connector>({
     connectors,
