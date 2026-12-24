@@ -391,6 +391,8 @@ async function scoreCandidatesPool(candidates, env, limits, budget) {
 export async function runDiscoveryOnly(kv, env) {
   enforceCostPolicy(env, { discoverOnly: true });
   if (!kv) throw new Error("DATA_KV binding required");
+  // Host-side runs (GitHub Actions desk indexer) pass a file KV separately from env.
+  if (!env.DATA_KV) env = { ...env, alchemyCacheKv: kv };
 
   const [mirrors, prevCandidates] = await Promise.all([
     kvGet(kv, "mirrors.json", []),
@@ -432,6 +434,8 @@ export async function runDiscoveryOnly(kv, env) {
 
 export async function runLeaderboardIndexer(kv, env, options = {}) {
   if (!kv) throw new Error("DATA_KV binding required");
+  // Host-side runs (GitHub Actions desk indexer) pass a file KV separately from env.
+  if (!env.DATA_KV) env = { ...env, alchemyCacheKv: kv };
   const now = options.now ?? new Date();
   const state = normalizeRunnerState(await kvGet(kv, KV_FAILOVER_STATE, null), now);
   const metaPreview = await kvGet(kv, KV_META, null);

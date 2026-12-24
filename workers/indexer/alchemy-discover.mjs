@@ -166,7 +166,7 @@ export async function discoverFromRoutersAlchemy(env, chain, perRouter = 60) {
           order: "desc",
           withMetadata: true,
           ...filter,
-        });
+        }, { chainKey: chain, env });
 
         let origins = null;
         if (ORIGINATOR_DISCOVERY_CHAINS.has(chain)) {

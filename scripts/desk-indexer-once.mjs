@@ -28,6 +28,7 @@ process.on("exit", () => console.log("DESK_FETCH " + JSON.stringify(stats)));
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
 import { runLeaderboardIndexer } from "../workers/leaderboard-indexer.mjs";
+import { pullCaches, pushCaches } from "./alchemy-cache-kv-sync.mjs";
 
 const dir = process.env.DESK_KV_DIR;
 const kv = {
@@ -52,6 +53,18 @@ const env = {
   FREE_TIER_DAILY_CALL_CAP: "5000",
   INDEXER_WATCH_CHAINS: "ethereum,arbitrum,polygon,unichain,linea,optimism",
 };
+// Restore Alchemy transfer-cursor and block-timestamp caches saved by the previous run.
+const syncAlchemyCaches = Boolean(dir && process.env.CLOUDFLARE_API_TOKEN);
+if (syncAlchemyCaches) {
+  try {
+    console.log(`DESK_ALCHEMY_CACHE pulled ${pullCaches(dir)}`);
+  } catch (err) {
+    console.log(`DESK_ALCHEMY_CACHE pull skipped: ${err.message}`);
+  }
+  try {
+    writeFileSync(path.join(dir, ".alchemy-cache-pull-marker"), String(Date.now()));
+  } catch {}
+}
 const meta = await runLeaderboardIndexer(kv, env, { bypassCooldown: true });
 console.log("DESK_RESULT " + JSON.stringify({
   skipped: meta?.skipped, tripped: meta?.tripped, reason: meta?.reason,
@@ -60,4 +73,11 @@ console.log("DESK_RESULT " + JSON.stringify({
   walletsSkipped: meta?.walletsSkipped, eliteCount: meta?.eliteCount,
   indexerMode: meta?.indexerMode,
 }));
+if (syncAlchemyCaches) {
+  try {
+    console.log(`DESK_ALCHEMY_CACHE pushed ${pushCaches(dir)}`);
+  } catch (err) {
+    console.log(`DESK_ALCHEMY_CACHE push skipped: ${err.message}`);
+  }
+}
 if (!meta?.scoredAt || meta.skipped || meta.tripped) process.exit(2);

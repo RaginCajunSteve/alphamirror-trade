@@ -7,6 +7,8 @@ import {
   alchemyTransfersBaseUrl,
   mergeAlchemyTransfers,
 } from "../../lib/indexer/shared/alchemy-transfers.mjs";
+import { alchemyIncrementalTokenTransfers } from "../../lib/indexer/shared/alchemy-transfer-cursor.mjs";
+import { blockHeaderRpcUrls } from "../../lib/indexer/shared/rpc-endpoints.mjs";
 import { DISCOVERY_ROUTERS } from "./routers.mjs";
 
 export function alchemyBaseUrl(chainKey, env) {
@@ -42,7 +44,7 @@ export async function alchemyChainReady(env, chainKey) {
       category: ["erc20"],
       maxCount: "0x1",
       order: "desc",
-    });
+    }, { chainKey, env });
     readyCache.set(chainKey, true);
     return true;
   } catch (err) {
@@ -62,10 +64,36 @@ export async function alchemyReadyChains(env, chains) {
   return ready;
 }
 
-export async function alchemyAssetTransfers(baseUrl, params) {
+export async function alchemyAssetTransfers(baseUrl, params, options = {}) {
   const result = await alchemyGetAssetTransfers(baseUrl, params);
-  await fillMissingBlockTimestamps(baseUrl, result.transfers);
+  await fillMissingBlockTimestamps(baseUrl, result.transfers, options);
   return result.transfers;
+}
+
+/** Latest block number from a free public RPC, or null. Used to advance transfer cursors. */
+export async function publicHeadBlock(chainKey, env = {}) {
+  const fetchImpl = env.blockHeaderFetch ?? fetch;
+  for (const url of blockHeaderRpcUrls(chainKey, env).filter((u) => !u.includes(".g.alchemy.com/"))) {
+    try {
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => null);
+      const head = Number.parseInt(body?.result ?? "", 16);
+      if (Number.isFinite(head) && head > 0) return head;
+    } catch {}
+  }
+  return null;
+}
+
+function transferCacheKv(env) {
+  if (env.ALCHEMY_INCREMENTAL_TRANSFERS === "0" || env.ALCHEMY_INCREMENTAL_TRANSFERS === "false") return null;
+  const kv = env.alchemyCacheKv ?? env.DATA_KV;
+  return kv && typeof kv.get === "function" && typeof kv.put === "function" ? kv : null;
 }
 
 export async function alchemyAssetTransfersPage(baseUrl, params) {
@@ -88,25 +116,44 @@ export async function alchemyGetTokenTransfers(chainKey, address, limit = 200, e
     excludeZeroValue: true,
   };
 
+  const countCalls = async (...args) => {
+    env.indexerBudget?.noteCall();
+    return fetch(...args);
+  };
+  const timestampOptions = { chainKey, env, fetchImpl: env.blockHeaderFetch ?? fetch };
+  const kv = transferCacheKv(env);
+
+  if (kv) {
+    const result = await alchemyIncrementalTokenTransfers({
+      baseUrl,
+      chainKey,
+      address,
+      common,
+      limit: pageSize,
+      maxPages,
+      pageSize,
+      kv,
+      options: {
+        fetchImpl: countCalls,
+        timeoutMs: 15_000,
+        getHeadBlock: () => publicHeadBlock(chainKey, env),
+      },
+    });
+    const rows = [...result.outbound, ...result.inbound];
+    await fillMissingBlockTimestamps(baseUrl, rows, timestampOptions);
+    return mergeAlchemyTransfers(rows, chainKey, limit);
+  }
+
+  const pageOptions = {
+    limit: pageSize,
+    maxPages,
+    pageSize,
+    ...timestampOptions,
+    fetchImpl: countCalls,
+  };
   const [outbound, inbound] = await Promise.all([
-    alchemyPaginateAssetTransfers(baseUrl, { ...common, fromAddress: address }, {
-      limit: pageSize,
-      maxPages,
-      pageSize,
-      fetchImpl: async (...args) => {
-        env.indexerBudget?.noteCall();
-        return fetch(...args);
-      },
-    }),
-    alchemyPaginateAssetTransfers(baseUrl, { ...common, toAddress: address }, {
-      limit: pageSize,
-      maxPages,
-      pageSize,
-      fetchImpl: async (...args) => {
-        env.indexerBudget?.noteCall();
-        return fetch(...args);
-      },
-    }),
+    alchemyPaginateAssetTransfers(baseUrl, { ...common, fromAddress: address }, pageOptions),
+    alchemyPaginateAssetTransfers(baseUrl, { ...common, toAddress: address }, pageOptions),
   ]);
 
   return mergeAlchemyTransfers(
