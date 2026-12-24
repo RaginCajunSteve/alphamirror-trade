@@ -6,6 +6,10 @@ import {
   leaderboardChainsLabel,
 } from "@/lib/network-config";
 
+// Read live KV leaderboard metadata on every request. A static prerender baked at
+// build time (when KV is unavailable) would freeze seed zero-stats for a year.
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const stats = await getSiteStats();
   const indexChains = leaderboardChainsLabel();

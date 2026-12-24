@@ -77,21 +77,43 @@ test("allowlisted public HTML pages: MISS then HIT, origin called once", async (
     assert.equal(status(second), "HIT", path);
     assert.equal(await second.text(), "page " + path);
     assert.equal(second.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(second.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
     assert.equal(origin.calls.length, 1, path);
   }
 });
 
-test("stored HTML copy gets a short s-maxage instead of Next's one-year s-maxage", async () => {
+test("stored HTML copy gets a short s-maxage and explicit max-age=0 instead of Next's one-year s-maxage", async () => {
   const cache = memoryCache();
   await run(new Request(BASE + "/"), originFactory(() => html()), cache);
   const [stored] = [...cache.store.values()];
-  assert.equal(stored.headers.get("cache-control"), "public, s-maxage=30");
+  assert.equal(stored.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
+  assert.match(stored.headers.get("cache-control"), /(?:^|,)\s*max-age=0\b/);
+  assert.doesNotMatch(stored.headers.get("cache-control"), /max-age=14400/);
   assert.equal(stored.headers.get(EDGE_CACHE_HEADER), null);
 });
 
-test("MISS response keeps the origin Cache-Control for the browser", async () => {
-  const res = await run(new Request(BASE + "/"), originFactory(() => html()), memoryCache());
-  assert.equal(res.headers.get("cache-control"), "s-maxage=31536000");
+test("MISS and HIT responses emit explicit max-age=0 alongside s-maxage", async () => {
+  const cache = memoryCache();
+  const origin = originFactory(() => html());
+  const miss = await run(new Request(BASE + "/"), origin, cache);
+  assert.equal(status(miss), "MISS");
+  assert.equal(miss.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
+  const hit = await run(new Request(BASE + "/"), origin, cache);
+  assert.equal(status(hit), "HIT");
+  assert.equal(hit.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
+});
+
+test("HIT rewrites a previously stored copy that omitted max-age", async () => {
+  const cache = memoryCache();
+  const origin = originFactory(() => html());
+  await run(new Request(BASE + "/"), origin, cache);
+  const [key, stored] = [...cache.store.entries()][0];
+  const staleHeaders = new Headers(stored.headers);
+  staleHeaders.set("Cache-Control", "public, s-maxage=30");
+  cache.store.set(key, new Response(await stored.clone().text(), { status: 200, headers: staleHeaders }));
+  const hit = await run(new Request(BASE + "/"), origin, cache);
+  assert.equal(status(hit), "HIT");
+  assert.equal(hit.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
 });
 
 test("signed-in session cookie bypasses: never served from cache, never stored", async () => {
@@ -239,7 +261,7 @@ test("/status HTML sends private, no-store and therefore stays uncached", async 
 test("/api/leaderboard is cached per full query string", async () => {
   const cache = memoryCache();
   const origin = originFactory((req) =>
-    Response.json({ url: req.url }, { headers: { "cache-control": "public, max-age=60, s-maxage=120, stale-while-revalidate=600" } }),
+    Response.json({ url: req.url }, { headers: { "cache-control": "public, max-age=0, must-revalidate, s-maxage=120, stale-while-revalidate=600" } }),
   );
   const a1 = await run(new Request(BASE + "/api/leaderboard?window=90d"), origin, cache);
   assert.equal(status(a1), "MISS");
@@ -254,7 +276,8 @@ test("/api/leaderboard is cached per full query string", async () => {
   const d = await run(new Request(BASE + "/api/leaderboard?window=90d&chain=base"), origin, cache);
   assert.equal(status(d), "MISS");
   assert.equal(cache.store.size, 4);
-  assert.equal([...cache.store.values()][0].headers.get("cache-control"), "public, s-maxage=30");
+  assert.equal([...cache.store.values()][0].headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
+  assert.equal(a2.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=30");
 
   const refresh = await run(new Request(BASE + "/api/leaderboard?window=90d&refresh=1"), origin, cache);
   assert.equal(status(refresh), "BYPASS");
@@ -273,7 +296,7 @@ test("public config APIs are cached for 60 s", async () => {
     const origin = originFactory(() => Response.json({ ok: true }, { headers: { "cache-control": "public, max-age=0, s-maxage=60" } }));
     assert.equal(status(await run(new Request(BASE + path), origin, cache)), "MISS");
     assert.equal(status(await run(new Request(BASE + path), origin, cache)), "HIT");
-    assert.equal([...cache.store.values()][0].headers.get("cache-control"), "public, s-maxage=60");
+    assert.equal([...cache.store.values()][0].headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=60");
   }
 });
 
@@ -349,6 +372,15 @@ test("no caches.default (Node/dev/tests) passes through as BYPASS", async () => 
 test("trailing slash on an allowlisted page is treated the same", async () => {
   assert.ok(edge.matchEdgeCacheRule(new URL(BASE + "/pricing/")));
   assert.equal(edge.matchEdgeCacheRule(new URL(BASE + "/pricing/extra")), null);
+});
+
+test("cached GET routes that set s-maxage also set an explicit short max-age", () => {
+  assert.match(src("lib/edge-cache.ts"), /public, max-age=0, must-revalidate, s-maxage=\$\{ttl\}/);
+  assert.match(src("app/api/leaderboard/route.ts"), /public, max-age=0, must-revalidate, s-maxage=120/);
+  assert.match(src("app/api/stellar-wallet/route.ts"), /public, max-age=0, must-revalidate, s-maxage=30/);
+  assert.match(src("app/api/tron-wallet/route.ts"), /public, max-age=0, must-revalidate, s-maxage=30/);
+  assert.match(src("app/api/tron-dex-quote/route.ts"), /public, max-age=0, must-revalidate, s-maxage=10/);
+  assert.doesNotMatch(src("app/api/leaderboard/route.ts"), /"public, max-age=60, s-maxage=120/);
 });
 
 test("wiring: custom worker wraps OpenNext and wrangler points at it", () => {

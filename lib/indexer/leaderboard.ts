@@ -219,8 +219,13 @@ async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWa
     if (EVM_ADDRESS_RE.test(address)) {
       const evmChains = supportedChains.filter((c) => c !== "solana" && c !== "xrpl" && c !== "tron" && c !== "stellar") as Chain[];
       if (!evmChains.length) return undefined;
-      const scored = await scoreEvmWalletFromTransfers(address.toLowerCase(), evmChains);
-      return scored ?? unscoredWallet(address.toLowerCase(), evmChains, "Discovered wallet (observed transfers)");
+      try {
+        const scored = await scoreEvmWalletFromTransfers(address.toLowerCase(), evmChains);
+        return scored ?? unscoredWallet(address.toLowerCase(), evmChains, "Discovered wallet (observed transfers)");
+      } catch {
+        // Build-time / RPC failures must not hide a discovered candidate as a missing wallet.
+        return unscoredWallet(address.toLowerCase(), evmChains, "Discovered wallet (observed transfers)");
+      }
     }
     return undefined;
   } catch {
