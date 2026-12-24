@@ -14,10 +14,9 @@ export default function PrivacyPage() {
       title="Privacy Policy"
       intro={
         <p>
-          This Privacy Policy explains how Alpha Mirror, operated by Lightning Communications
-          (“Alpha Mirror”, “we”, “us”), handles information when you use alphamirror.trade (the
-          “Service”). We do not require an account with a name or password; the Service is used with
-          a public blockchain wallet address.
+          This Privacy Policy explains how Alpha Mirror (“we”, “us”) handles information when you use
+          alphamirror.trade (the “Service”). We do not require an account with a name or password; the
+          Service is used with a public blockchain wallet address.
         </p>
       }
     >

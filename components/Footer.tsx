@@ -18,7 +18,7 @@ export function Footer() {
             Not financial, investment, tax, or legal advice. Rankings are historical on-chain estimates.
             Past performance does not guarantee future results. Trading crypto can result in total loss.
           </p>
-          <p>© {new Date().getFullYear()} Alpha Mirror, operated by Lightning Communications.</p>
+          <p>© {new Date().getFullYear()} Alpha Mirror.</p>
         </div>
         <nav aria-label="Legal" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 break-words">
           {links.map((l) => (

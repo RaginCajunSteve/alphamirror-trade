@@ -3,7 +3,9 @@ import { COST_CATEGORIES, type CostCategory } from "./cost-policy";
 
 export const KV_COST_REQUESTS = "ops-cost-requests.json";
 export const KV_COST_EMAIL_APPROVALS = "ops-cost-email-approvals.json";
-export const DEFAULT_OWNER_EMAIL = "steven.comeau@lightningcomms.net";
+// Fallback ops recipient when OPS_OWNER_EMAIL is unset. billing@ is handled by the
+// billing email worker, which forwards every message to the operator inbox.
+export const DEFAULT_OWNER_EMAIL = "billing@alphamirror.trade";
 export const REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface CostApprovalRequest {
