@@ -20,13 +20,20 @@ export function Footer() {
           </p>
           <p>© {new Date().getFullYear()} Alpha Mirror.</p>
         </div>
-        <nav aria-label="Legal" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 break-words">
+        <nav aria-label="Legal" className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 break-words">
           {links.map((l) => (
-            <Link key={l.href} href={l.href} className="hover:text-accent">
+            <Link
+              key={l.href}
+              href={l.href}
+              className="inline-flex min-h-6 min-w-6 items-center hover:text-accent"
+            >
               {l.label}
             </Link>
           ))}
-          <a href="mailto:support@alphamirror.trade" className="break-all hover:text-accent">
+          <a
+            href="mailto:support@alphamirror.trade"
+            className="inline-flex min-h-6 min-w-6 items-center break-all hover:text-accent"
+          >
             support@alphamirror.trade
           </a>
         </nav>

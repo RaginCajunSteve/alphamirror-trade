@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { isQuotableDecimalAmount, sanitizeDecimalAmountInput } from "@/lib/tron";
 
 interface TronQuoteResponse {
   chain: "tron";
@@ -97,13 +98,20 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
       setQuote(null);
       return;
     }
+    const amount = amountIn.trim();
+    if (!isQuotableDecimalAmount(amount) || amount.endsWith(".")) {
+      setQuote(null);
+      setQuoteError(amount ? "Enter a positive decimal amount." : "Enter an amount to quote.");
+      setQuoteLoading(false);
+      return;
+    }
     setQuoteLoading(true);
     setQuoteError(null);
     try {
       const qs = new URLSearchParams({
         tokenIn,
         tokenOut,
-        amountIn: amountIn.trim() || "100",
+        amountIn: amount,
         slippageBps: String(slippageBps),
       });
       const res = await fetch(`/api/tron-dex-quote?${qs.toString()}`);
@@ -282,10 +290,14 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
           <input
             type="text"
             inputMode="decimal"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={32}
             value={amountIn}
-            onChange={(e) => setAmountIn(e.target.value)}
+            onChange={(e) => setAmountIn(sanitizeDecimalAmountInput(e.target.value))}
             className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 font-mono text-sm"
             placeholder="100"
+            aria-invalid={amountIn.trim() !== "" && !isQuotableDecimalAmount(amountIn)}
           />
         </div>
       </div>
