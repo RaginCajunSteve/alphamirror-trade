@@ -34,17 +34,21 @@ function WalletSession({ address, children }: Props) {
       ? "Waiting for signature…"
       : phase === "verifying"
         ? "Verifying…"
-        : "Sign in with wallet";
+        : "Sign message to continue";
   const hint = phase === "signing"
     ? "Approve the signature request in your wallet. It only proves you own this wallet and does not move funds."
     : null;
   return (
     <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-surface p-6 text-center space-y-3">
+      <p className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-0.5 text-xs font-medium text-accent">
+        <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+        Wallet connected
+      </p>
       <p className="break-all font-mono text-sm text-muted">{address}</p>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <button type="button" disabled={busy} onClick={signIn} aria-busy={busy}
           className="max-w-full rounded-lg bg-accent px-4 py-2 font-medium text-black disabled:opacity-60">
-          {busy ? label : "Sign in with wallet"}
+          {busy && phase !== "idle" ? label : "Sign message to continue"}
         </button>
         {busy && phase !== "checking" && (
           <button type="button" onClick={cancel}

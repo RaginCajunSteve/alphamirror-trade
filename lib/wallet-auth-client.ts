@@ -139,7 +139,35 @@ export type WalletAuthPhase = "idle" | "checking" | "signing" | "verifying";
 
 const AUTH_FETCH_TIMEOUT_MS = 10_000;
 const WALLET_SIGN_TIMEOUT_MS = 45_000;
-const PROVIDER_PROBE_TIMEOUT_MS = 3_000;
+const ACCOUNT_RESYNC_TIMEOUT_MS = 20_000;
+// Server challenge TTL is 5 minutes (lib/wallet-auth.ts). Treat a prefetched nonce as fresh for
+// at most min(TTL / 2, 2 minutes), and never use one that expires within the signing window.
+const NONCE_FRESH_MS = 120_000;
+const NONCE_EXPIRY_MARGIN_MS = 60_000;
+
+const SIGN_TIMEOUT_MESSAGE =
+  "Timed out waiting for the wallet signature. If no signature prompt appeared, refresh this tab " +
+  "(or disconnect and reconnect your wallet) to wake the wallet connection, then tap sign in again.";
+
+type CachedNonce = {
+  address: string;
+  chain: "evm" | "solana";
+  message: string;
+  challengeToken: string;
+  expiresAt: number;
+  fetchedAt: number;
+};
+
+/** True when a prefetched challenge belongs to this wallet and is safely inside its validity window. */
+export function isFreshNonce(nonce: CachedNonce | null | undefined, address: string, chain: "evm" | "solana", now = Date.now()): boolean {
+  if (!nonce || nonce.chain !== chain) return false;
+  const same = chain === "evm"
+    ? nonce.address.toLowerCase() === address.toLowerCase()
+    : nonce.address === address;
+  if (!same) return false;
+  if (now - nonce.fetchedAt >= NONCE_FRESH_MS) return false;
+  return nonce.expiresAt - now > NONCE_EXPIRY_MARGIN_MS;
+}
 
 class AuthTimeoutError extends Error {
   constructor(message: string) {
@@ -202,6 +230,7 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 type InjectedEthereum = {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
   providers?: InjectedEthereum[];
+  selectedAddress?: string | null;
 };
 
 /** Hex-encodes a UTF-8 message for personal_sign ("0x" + UTF-8 bytes), as EIP-1193 requires. */
@@ -231,53 +260,75 @@ function isUserRejection(error: unknown): boolean {
   return name === "UserRejectedRequestError" || /user rejected|user denied|rejected the request/i.test(message);
 }
 
+/** Provider says the site is not authorized / has no account (e.g. EIP-1193 4100). */
+export function isUnauthorizedProviderError(error: unknown): boolean {
+  if (isUserRejection(error)) return false;
+  const code = errorCode(error);
+  if (code === 4100 || code === "4100") return true;
+  const message = error instanceof Error
+    ? error.message
+    : error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string"
+      ? (error as { message: string }).message
+      : "";
+  return /unauthorized|not authorized|no account|disconnected/i.test(message);
+}
+
+function checkSignature(signed: unknown): string {
+  if (typeof signed !== "string" || !/^0x[\da-f]+$/i.test(signed)) {
+    throw new SignInError("The wallet returned an unexpected signature. Try again.");
+  }
+  return signed;
+}
+
 /**
- * Signs the EVM challenge. Prefers the injected EIP-1193 provider's personal_sign when it
- * reports the connected account (wagmi's connector can hang in mobile in-app browsers such as
- * MetaMask iOS), and falls back to wagmi's signMessageAsync otherwise. personal_sign over the
- * hex-encoded UTF-8 bytes produces the same EIP-191 signature that /api/auth/verify checks.
+ * Signs with an injected EIP-1193 provider. `pending` may be a personal_sign request that the
+ * click handler already started synchronously (so mobile wallets still see the user gesture).
+ * If the provider reports unauthorized/disconnected (e.g. 4100), re-request accounts to wake the
+ * wallet bridge, check the account matches, and retry personal_sign once.
  */
-async function signEvmMessage(
+async function signWithInjected(
+  provider: InjectedEthereum,
+  message: string,
+  address: string,
+  signal: AbortSignal,
+  pending?: Promise<unknown>,
+): Promise<string> {
+  const request = () => provider.request({ method: "personal_sign", params: [utf8ToHex(message), address] });
+  try {
+    return checkSignature(await withTimeout(pending ?? request(), WALLET_SIGN_TIMEOUT_MS, SIGN_TIMEOUT_MESSAGE, signal));
+  } catch (error) {
+    if (signal.aborted || !isUnauthorizedProviderError(error)) throw error;
+  }
+  const accounts = await withTimeout(
+    provider.request({ method: "eth_requestAccounts" }),
+    ACCOUNT_RESYNC_TIMEOUT_MS,
+    "Timed out reconnecting to the wallet. Refresh this tab (or disconnect and reconnect your wallet), then tap sign in again.",
+    signal,
+  );
+  const matches = Array.isArray(accounts) &&
+    accounts.some((a) => typeof a === "string" && a.toLowerCase() === address.toLowerCase());
+  if (!matches) {
+    throw new SignInError("The wallet is connected to a different account. Switch back to the account shown above, then tap sign in again.");
+  }
+  return checkSignature(await withTimeout(request(), WALLET_SIGN_TIMEOUT_MS, SIGN_TIMEOUT_MESSAGE, signal));
+}
+
+/** True when the injected provider synchronously reports a different selected account. */
+function injectedIsDifferentAccount(provider: InjectedEthereum, address: string): boolean {
+  const selected = provider.selectedAddress;
+  return typeof selected === "string" && selected.length > 0 && selected.toLowerCase() !== address.toLowerCase();
+}
+
+async function signWithWagmi(
   message: string,
   address: string,
   signMessageAsync: (args: { message: string; account: `0x${string}` }) => Promise<string>,
   signal: AbortSignal,
 ): Promise<string> {
-  const timeoutMessage =
-    "Timed out waiting for the wallet signature. Open your wallet app, approve or dismiss the pending signature request, then try again.";
-  const provider = injectedEthereum();
-  if (provider) {
-    let useInjected = false;
-    try {
-      const accounts = await withTimeout(
-        provider.request({ method: "eth_accounts" }),
-        PROVIDER_PROBE_TIMEOUT_MS,
-        "probe timeout",
-        signal,
-      );
-      useInjected = Array.isArray(accounts) &&
-        accounts.some((a) => typeof a === "string" && a.toLowerCase() === address.toLowerCase());
-    } catch (error) {
-      if (signal.aborted) throw error;
-      useInjected = false;
-    }
-    if (useInjected) {
-      const signed = await withTimeout(
-        provider.request({ method: "personal_sign", params: [utf8ToHex(message), address] }),
-        WALLET_SIGN_TIMEOUT_MS,
-        timeoutMessage,
-        signal,
-      );
-      if (typeof signed !== "string" || !/^0x[\da-f]+$/i.test(signed)) {
-        throw new SignInError("The wallet returned an unexpected signature. Try again.");
-      }
-      return signed;
-    }
-  }
   return withTimeout(
     signMessageAsync({ message, account: address as `0x${string}` }),
     WALLET_SIGN_TIMEOUT_MS,
-    timeoutMessage,
+    SIGN_TIMEOUT_MESSAGE,
     signal,
   );
 }
@@ -301,6 +352,34 @@ export function useWalletAuth(address: string) {
   const [error, setError] = useState("");
   const signing = useRef<AbortController | null>(null);
   const attempt = useRef(0);
+  const nonceCache = useRef<CachedNonce | null>(null);
+  const prefetching = useRef<Promise<void> | null>(null);
+
+  function prefetchNonce() {
+    if (prefetching.current) return prefetching.current;
+    if (isFreshNonce(nonceCache.current, address, chain)) return Promise.resolve();
+    const controller = new AbortController();
+    const query = new URLSearchParams({ address, chain });
+    const task = authFetch(`/api/auth/nonce?${query}`, {}, controller.signal)
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = await readJson(response);
+        if (typeof body.message !== "string" || typeof body.challengeToken !== "string") return;
+        const expiresAt = typeof body.expiresAt === "number" ? body.expiresAt : Date.now() + 300_000;
+        nonceCache.current = { address, chain, message: body.message, challengeToken: body.challengeToken, expiresAt, fetchedAt: Date.now() };
+      })
+      .catch(() => {})
+      .finally(() => { if (prefetching.current === task) prefetching.current = null; });
+    prefetching.current = task;
+    return task;
+  }
+
+  /** Returns and consumes the cached challenge if it is still fresh. */
+  function takeNonce(): CachedNonce | null {
+    const cached = nonceCache.current;
+    nonceCache.current = null;
+    return isFreshNonce(cached, address, chain) ? cached : null;
+  }
 
   useEffect(() => {
     let active = true;
@@ -313,6 +392,7 @@ export function useWalletAuth(address: string) {
       setPhase("idle");
     };
     window.addEventListener(expired, invalidate);
+    nonceCache.current = null;
     setAuthenticated(false);
     setBusy(true);
     setPhase("checking");
@@ -321,11 +401,18 @@ export function useWalletAuth(address: string) {
         if (!response.ok) throw new Error();
         const session = await readJson(response);
         if (!active) return;
-        setAuthenticated(session.authenticated === true && session.chain === chain &&
+        const ok = session.authenticated === true && session.chain === chain &&
           typeof session.address === "string" &&
-          (chain === "evm" ? session.address.toLowerCase() === address.toLowerCase() : session.address === address));
+          (chain === "evm" ? session.address.toLowerCase() === address.toLowerCase() : session.address === address);
+        setAuthenticated(ok);
+        // Prefetch the sign-in challenge so the tap can call personal_sign immediately.
+        if (!ok) void prefetchNonce();
       })
-      .catch(() => { if (active) setError("Could not check wallet session."); })
+      .catch(() => {
+        if (!active) return;
+        setError("Could not check wallet session.");
+        void prefetchNonce();
+      })
       .finally(() => {
         if (!active) return;
         setBusy(false);
@@ -334,9 +421,12 @@ export function useWalletAuth(address: string) {
     return () => {
       controller.abort();
       signing.current?.abort();
+      nonceCache.current = null;
       active = false;
       window.removeEventListener(expired, invalidate);
     };
+    // prefetchNonce is recreated per render but only closes over address/chain.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, chain]);
 
   function cancel() {
@@ -347,10 +437,38 @@ export function useWalletAuth(address: string) {
     setBusy(false);
     setPhase("idle");
     setError("Sign-in cancelled. Tap sign in to try again.");
+    nonceCache.current = null;
+    void prefetchNonce();
   }
 
   async function signIn() {
     if (signing.current) return;
+
+    // Start personal_sign synchronously inside the tap handler when a fresh challenge is already
+    // cached, so mobile wallet browsers (MetaMask iOS) still treat it as a user gesture.
+    let earlyProvider: InjectedEthereum | undefined;
+    let earlyNonce: CachedNonce | null = null;
+    let earlySign: Promise<unknown> | undefined;
+    if (chain === "evm") {
+      const provider = injectedEthereum();
+      if (provider && !injectedIsDifferentAccount(provider, address) && isFreshNonce(nonceCache.current, address, chain)) {
+        earlyNonce = takeNonce();
+        if (earlyNonce) {
+          earlyProvider = provider;
+          try {
+            earlySign = Promise.resolve(provider.request({
+              method: "personal_sign",
+              params: [utf8ToHex(earlyNonce.message), address],
+            }));
+          } catch (error) {
+            earlySign = Promise.reject(error);
+          }
+          // Mark handled so a later rejection is not reported as unhandled before we await it.
+          earlySign.catch(() => {});
+        }
+      }
+    }
+
     const id = ++attempt.current;
     const current = () => attempt.current === id;
     setBusy(true);
@@ -359,22 +477,48 @@ export function useWalletAuth(address: string) {
     const controller = new AbortController();
     signing.current = controller;
     const { signal } = controller;
+    let consumed = false;
     try {
-      const query = new URLSearchParams({ address, chain });
-      const nonce = await authFetch(`/api/auth/nonce?${query}`, {}, signal);
-      if (!nonce.ok) {
-        const body = await readJson(nonce);
-        throw new SignInError(typeof body.error === "string"
-          ? `Could not start sign-in: ${body.error}. Try again shortly.`
-          : "Could not start sign-in. Try again shortly.");
+      let challenge: CachedNonce;
+      if (earlyNonce) {
+        challenge = earlyNonce;
+      } else {
+        // Wait for an in-flight prefetch before issuing another challenge.
+        if (prefetching.current) await prefetching.current.catch(() => {});
+        const cached = takeNonce();
+        if (cached) {
+          challenge = cached;
+        } else {
+          const query = new URLSearchParams({ address, chain });
+          const nonce = await authFetch(`/api/auth/nonce?${query}`, {}, signal);
+          if (!nonce.ok) {
+            const body = await readJson(nonce);
+            throw new SignInError(typeof body.error === "string"
+              ? `Could not start sign-in: ${body.error}. Try again shortly.`
+              : "Could not start sign-in. Try again shortly.");
+          }
+          const body = await readJson(nonce);
+          if (typeof body.message !== "string" || typeof body.challengeToken !== "string") {
+            throw new SignInError("Could not start sign-in. Try again shortly.");
+          }
+          challenge = {
+            address, chain, message: body.message, challengeToken: body.challengeToken,
+            expiresAt: typeof body.expiresAt === "number" ? body.expiresAt : Date.now() + 300_000,
+            fetchedAt: Date.now(),
+          };
+        }
       }
-      const { message, challengeToken } = await readJson(nonce);
-      if (typeof message !== "string" || typeof challengeToken !== "string") {
-        throw new SignInError("Could not start sign-in. Try again shortly.");
-      }
+      consumed = true;
+      const { message, challengeToken } = challenge;
       let signature: string;
       if (chain === "evm") {
-        signature = await signEvmMessage(message, address, signMessageAsync, signal);
+        const provider = earlyProvider ?? injectedEthereum();
+        if (provider && (earlyProvider || !injectedIsDifferentAccount(provider, address))) {
+          signature = await signWithInjected(provider, message, address, signal, earlySign);
+        } else {
+          // No injected provider (e.g. WalletConnect) or it belongs to a different account.
+          signature = await signWithWagmi(message, address, signMessageAsync, signal);
+        }
       } else {
         const wallet = solanaWallet();
         if (!wallet || keyOf(wallet) !== address) {
@@ -383,7 +527,7 @@ export function useWalletAuth(address: string) {
         const signed = await withTimeout(
           wallet.signMessage(new TextEncoder().encode(message)),
           WALLET_SIGN_TIMEOUT_MS,
-          "Timed out waiting for the wallet signature. Open your wallet app, approve or dismiss the pending signature request, then try again.",
+          SIGN_TIMEOUT_MESSAGE,
           signal,
         );
         const bytes = signed instanceof Uint8Array ? signed : signed.signature;
@@ -412,6 +556,11 @@ export function useWalletAuth(address: string) {
       if (current()) {
         setBusy(false);
         setPhase("idle");
+      }
+      // A challenge is single-use from the client's perspective; prepare the next tap.
+      if (consumed && current()) {
+        nonceCache.current = null;
+        void prefetchNonce();
       }
     }
   }
