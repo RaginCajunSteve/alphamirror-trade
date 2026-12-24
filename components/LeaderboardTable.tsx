@@ -3,7 +3,7 @@ import type { EnrichedWallet } from "@/lib/indexer/leaderboard";
 import type { EliteWallet, Window } from "@/lib/types";
 import { formatAddress, formatPct } from "@/lib/scoring";
 import { chainLabels } from "@/lib/seed-data";
-import { isXrplAddress } from "@/lib/validation";
+import { isXrplAddress } from "@/lib/address-format.mjs";
 
 type RowWallet = EliteWallet | EnrichedWallet;
 

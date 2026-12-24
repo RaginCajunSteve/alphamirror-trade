@@ -4,7 +4,6 @@ import { WalletGate } from "@/components/WalletGate";
 import { solanaWallet, useWalletAddress, walletFetch } from "@/lib/wallet-auth-client";
 import React, { useEffect, useState, useCallback } from 'react';
 import { useAccount } from 'wagmi';
-import { executeBscClientMirror } from '@/lib/lowest-cost/bsc-client-mirror';
 import {
   fetchSolanaWalletOverview,
   type SolanaPriorityLevel,
@@ -12,7 +11,6 @@ import {
   type SolanaSwapProvider,
   type SolanaWalletOverview,
 } from '@/lib/lowest-cost/jupiter-client';
-import { executeSolanaMirror } from '@/lib/lowest-cost/solana-client';
 
 import type { PendingMirror, SolanaMirror, SolanaWallet, WalletWindow } from '@/lib/lowest-cost/types';
 import type { Eip1193Provider } from 'ethers';
@@ -268,6 +266,8 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         if (!prov) throw new Error('Connect an EVM wallet (MetaMask) for BSC mirror');
         const ethersMod = await import('ethers');
         const provider = new ethersMod.BrowserProvider(prov as Eip1193Provider);
+        // Loaded on demand so ethers is not part of the dashboard's initial JS.
+        const { executeBscClientMirror } = await import('@/lib/lowest-cost/bsc-client-mirror');
         const tx = await executeBscClientMirror(p, provider, prov as Eip1193Provider);
         alert(`BSC mirror sent: ${tx}`);
       } else {
@@ -281,6 +281,8 @@ function LivePanel({ userId, walletProvider }: PanelProps) {
         }
         const { Connection } = await import('@solana/web3.js');
         const conn = new Connection(window.location.origin + '/solana-rpc', 'confirmed');
+        // Loaded on demand so @solana/web3.js is not part of the dashboard's initial JS.
+        const { executeSolanaMirror } = await import('@/lib/lowest-cost/solana-client');
         const res = await executeSolanaMirror(p, solWallet, {}, conn, {
           provider: solanaProvider,
           priorityLevel: solanaPriority,

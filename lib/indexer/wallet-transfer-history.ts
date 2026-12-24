@@ -227,24 +227,37 @@ export async function getWalletTransferHistory(
   let source: WalletTransferHistory["source"] = "unavailable";
   let error: string | undefined;
 
-  for (const chain of evmChains) {
+  // Fetch every chain concurrently (at most MAX_CHAINS), then merge in the original chain
+  // order so source/error selection matches the previous sequential loop exactly.
+  const perChain = await Promise.all(evmChains.map(async (chain) => {
+    const result: { rows: WalletTransferRow[]; source: "alchemy" | "rpc-logs" | null; error?: string } = {
+      rows: [],
+      source: null,
+    };
     try {
       const alchemyRows = await fetchAlchemyChainHistory(chain, address, env);
       if (alchemyRows) {
-        collected.push(...alchemyRows);
-        source = "alchemy";
-        continue;
+        result.rows = alchemyRows;
+        result.source = "alchemy";
+        return result;
       }
     } catch (err) {
-      error = err instanceof Error ? err.message : "alchemy transfers failed";
+      result.error = err instanceof Error ? err.message : "alchemy transfers failed";
     }
     try {
-      const rpcRows = await fetchRpcChainHistory(chain, address, env);
-      collected.push(...rpcRows);
-      if (source !== "alchemy") source = "rpc-logs";
+      result.rows = await fetchRpcChainHistory(chain, address, env);
+      result.source = "rpc-logs";
     } catch (err) {
-      error = err instanceof Error ? err.message : "rpc history failed";
+      result.error = err instanceof Error ? err.message : "rpc history failed";
     }
+    return result;
+  }));
+
+  for (const result of perChain) {
+    if (result.error !== undefined) error = result.error;
+    collected.push(...result.rows);
+    if (result.source === "alchemy") source = "alchemy";
+    else if (result.source === "rpc-logs" && source !== "alchemy") source = "rpc-logs";
   }
 
   collected.sort((a, b) => (b.timeStamp || b.blockNumber) - (a.timeStamp || a.blockNumber));
