@@ -21,6 +21,8 @@ import { getAlchemyPortfolio } from "@/lib/indexer/alchemy-portfolio";
 import { AlchemyHoldingsCard } from "@/components/AlchemyHoldingsCard";
 import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress, formatPct } from "@/lib/scoring";
+import { ShareBar } from "@/components/ShareBar";
+import { walletMetadata } from "@/lib/share";
 
 function formatRiskAdj(s: { riskAdjRoi: number; tradeCount: number }): string {
   // Fewer than 2 closed trades: no observable drawdown, so risk-adjusted ROI is not meaningful.
@@ -36,10 +38,7 @@ export async function generateMetadata({
   params: Promise<{ address: string }>;
 }): Promise<Metadata> {
   const { address } = await params;
-  return {
-    title: `Wallet ${formatAddress(address)}`,
-    alternates: { canonical: `/wallet/${address}` },
-  };
+  return walletMetadata(address);
 }
 
 // Render on request so the Binance Web3 holdings card can read the KV snapshot filled by the sync job.
@@ -70,6 +69,7 @@ export default async function WalletPage({
   if (isStellarAddress(address)) {
     return (
       <div className="space-y-8">
+        <ShareBar kind="wallet" path={`/wallet/${encodeURIComponent(address)}`} address={address} chain="stellar" />
         <StellarWalletView address={address} />
         <DisclaimerBanner compact />
       </div>
@@ -78,6 +78,7 @@ export default async function WalletPage({
   if (isTronAddress(address)) {
     return (
       <div className="space-y-8">
+        <ShareBar kind="wallet" path={`/wallet/${encodeURIComponent(address)}`} address={address} chain="tron" />
         <TronWalletView address={address} />
         <DisclaimerBanner compact />
       </div>
@@ -86,6 +87,7 @@ export default async function WalletPage({
   if (isSolanaAddress(address)) {
     return (
       <div className="space-y-8">
+        <ShareBar kind="wallet" path={`/wallet/${encodeURIComponent(address)}`} address={address} chain="solana" />
         <SolanaWalletView address={address} />
         <BinanceHoldingsCard
           data={await getBinanceHoldings(address, ["solana"], await getDataContext())}
@@ -242,6 +244,8 @@ export default async function WalletPage({
       <BinanceHoldingsCard data={binanceHoldings} />
 
       <StrategyPlaybook strategy={wallet.strategy} />
+
+      <ShareBar kind="wallet" path={`/wallet/${encodeURIComponent(wallet.address)}`} address={wallet.address} chain={chains.length === 1 ? chains[0] : null} />
 
       <DisclaimerBanner compact />
     </div>

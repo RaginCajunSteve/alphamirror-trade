@@ -5,6 +5,7 @@ import Link from "next/link";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { LeaderboardTable } from "@/components/LeaderboardTable";
 import { IndexerBadge } from "@/components/IndexerBadge";
+import { ShareBar } from "@/components/ShareBar";
 import { MIN_VOLUME_USD } from "@/lib/indexer/constants";
 import type { Chain, Window } from "@/lib/types";
 import type { LeaderboardResponse } from "@/lib/indexer/leaderboard";
@@ -270,6 +271,7 @@ export default function LeaderboardPage() {
           />
         </div>
       )}
+      <ShareBar kind="leaderboard" path="/leaderboard" chain={chainFilter === "all" ? null : chainFilter} />
       <DisclaimerBanner compact />
     </div>
   );
