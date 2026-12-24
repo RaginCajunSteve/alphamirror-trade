@@ -249,3 +249,101 @@ test("POST /api/mirrors saves Stellar paper mirrors and rejects live Stellar mir
   const evmAsStellar = await post({ alphaWallet: VALID_EVM, chain: "stellar", mode: "paper" });
   assert.equal(evmAsStellar.status, 400);
 });
+
+// --- Horizon trades retry + smaller trades page (follow-up) ---
+const TRADES_WARNING = "Recent SDEX / liquidity-pool trades could not be loaded from Horizon.";
+
+function accountResponse() {
+  return new Response(JSON.stringify({ subentry_count: 1, balances: [{ asset_type: "native", balance: "10.0" }] }), { status: 200 });
+}
+function tradesResponse(n) {
+  const records = Array.from({ length: n }, (_, i) => ({
+    id: "t" + i, trade_type: "orderbook", ledger_close_time: "2026-12-24T01:00:00Z",
+    base_account: ACTIVE_TRADER, base_amount: "1", base_asset_type: "native", base_is_seller: true,
+    counter_account: "GC", counter_amount: "0.1", counter_asset_type: "credit_alphanum4", counter_asset_code: "USDC",
+  }));
+  return new Response(JSON.stringify({ _embedded: { records } }), { status: 200 });
+}
+
+test("Stellar trades request uses the smaller page limit (10) while payments keep 25", async () => {
+  const s = await import("../lib/stellar.ts");
+  assert.equal(s.STELLAR_TRADES_PAGE_LIMIT, 10);
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("/trades")) return tradesResponse(10);
+    if (String(url).includes("/payments")) return new Response(JSON.stringify({ _embedded: { records: [] } }), { status: 200 });
+    return accountResponse();
+  };
+  const snap = await s.fetchStellarWalletSnapshot(ACTIVE_TRADER, { fetchImpl });
+  assert.equal(snap.tradeCountObserved, 10);
+  assert.ok(calls.some((u) => u.includes("/trades?order=desc&limit=10")), calls.join("\n"));
+  assert.ok(calls.some((u) => u.includes("/payments?order=desc&limit=25")), calls.join("\n"));
+  assert.ok(!calls.some((u) => u.includes("/trades?order=desc&limit=25")));
+});
+
+for (const kind of ["5xx", "timeout"]) {
+  test(`Stellar trades retry once and succeed on the second attempt after a ${kind} failure`, async () => {
+    const s = await import("../lib/stellar.ts");
+    let tradeCalls = 0;
+    const fetchImpl = async (url, init) => {
+      const u = String(url);
+      if (u.includes("/trades")) {
+        tradeCalls++;
+        if (tradeCalls === 1) {
+          if (kind === "5xx") return new Response("unavailable", { status: 503 });
+          return await new Promise((_, reject) => {
+            init.signal.addEventListener("abort", () => {
+              const e = new Error("aborted");
+              e.name = "AbortError";
+              reject(e);
+            });
+          });
+        }
+        return tradesResponse(3);
+      }
+      if (u.includes("/payments")) return new Response(JSON.stringify({ _embedded: { records: [] } }), { status: 200 });
+      return accountResponse();
+    };
+    const snap = await s.fetchStellarWalletSnapshot(ACTIVE_TRADER, { fetchImpl, timeoutMs: kind === "timeout" ? 50 : 8000 });
+    assert.equal(tradeCalls, 2);
+    assert.equal(snap.tradeCountObserved, 3);
+    assert.deepEqual(snap.warnings, []);
+  });
+}
+
+test("Stellar trades retry is exhausted after two failures and falls back to the warning", async () => {
+  const s = await import("../lib/stellar.ts");
+  let tradeCalls = 0;
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes("/trades")) {
+      tradeCalls++;
+      return new Response("unavailable", { status: tradeCalls === 1 ? 503 : 500 });
+    }
+    if (u.includes("/payments")) return new Response(JSON.stringify({ _embedded: { records: [] } }), { status: 200 });
+    return accountResponse();
+  };
+  const snap = await s.fetchStellarWalletSnapshot(ACTIVE_TRADER, { fetchImpl });
+  assert.equal(tradeCalls, 2);
+  assert.equal(snap.exists, true);
+  assert.deepEqual(snap.trades, []);
+  assert.deepEqual(snap.warnings, [TRADES_WARNING]);
+});
+
+test("Stellar trades do not retry non-transient Horizon errors", async () => {
+  const s = await import("../lib/stellar.ts");
+  let tradeCalls = 0;
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes("/trades")) {
+      tradeCalls++;
+      return new Response("bad", { status: 400 });
+    }
+    if (u.includes("/payments")) return new Response(JSON.stringify({ _embedded: { records: [] } }), { status: 200 });
+    return accountResponse();
+  };
+  const snap = await s.fetchStellarWalletSnapshot(ACTIVE_TRADER, { fetchImpl });
+  assert.equal(tradeCalls, 1);
+  assert.deepEqual(snap.warnings, [TRADES_WARNING]);
+});
