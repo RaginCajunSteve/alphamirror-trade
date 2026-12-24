@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useAccount } from "wagmi";
 import {
   buildTronLinkDeepLink, isQuotableDecimalAmount, sanitizeDecimalAmountInput,
-  selectTronConnectMode, SUNSWAP_SELECTORS, type SunSwapTemplate,
+  selectTronConnectMode, type SunSwapTemplate,
 } from "@/lib/tron";
 import { detectMobile, detectInAppWalletBrowser } from "@/lib/wallet-picker";
 import {
-  connectTronWallet, hasInjectedTron, injectedSigner, prepareTronWalletConnect,
+  connectTronWallet, executeSunSwap, hasInjectedTron, injectedSigner, prepareTronWalletConnect,
   walletConnectSigner, type TronSigner,
 } from "@/lib/tron-wallet-client";
 
@@ -160,18 +160,11 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
     setSigning(true);
     setTxHash(null);
     try {
-      const tpl = quote.unsignedTxTemplate;
-      if (tpl.requiresApproval) {
-        if (!tpl.approvalToken) throw new Error("Missing approval token.");
-        setTxStatus("Approve the exact input amount for SunSwap V2 in your wallet.");
-        const approval = await signer.execute({
-          ...tpl, functionSelector: SUNSWAP_SELECTORS.approve, contractAddress: tpl.approvalToken,
-          callValueSun: "0",
-        });
-        setTxHash(approval);
-      }
-      setTxStatus("Review and sign the SunSwap V2 swap in your wallet.");
-      setTxHash(await signer.execute(tpl));
+      const txid = await executeSunSwap(signer, quote.unsignedTxTemplate, (message, hash) => {
+        setTxStatus(message);
+        setTxHash(hash ?? null);
+      });
+      setTxHash(txid);
       setTxStatus("Swap broadcast to TRON. Check confirmation on TronScan.");
     } catch (err) {
       setTxStatus(err instanceof Error ? err.message : "Swap cancelled or failed in wallet.");
@@ -359,14 +352,14 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
             quote.tokenIn.amount !== amountIn.trim() || quote.slippageBps !== slippageBps}
           className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
         >
-          {signing ? "Awaiting wallet…" : "Sign & Execute Swap"}
+          {signing ? "Swap in progress…" : "Sign & Execute Swap"}
         </button>
         <span className="text-xs text-muted">100% client-signed · AlphaMirror never holds keys</span>
       </div>
 
       {txStatus && (
         <div className="rounded-xl border border-border bg-background/70 px-4 py-3 text-xs text-muted">
-          <p>{txStatus}</p>
+          <p role="status" className="break-words">{txStatus}</p>
           {txHash && (
             <a
               href={`https://tronscan.org/#/transaction/${encodeURIComponent(txHash)}`}

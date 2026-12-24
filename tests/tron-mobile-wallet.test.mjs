@@ -17,7 +17,7 @@ registerHooks({
 
 const { POST: build } = await import("../app/api/tron-dex-build/route.ts");
 const { POST: broadcast } = await import("../app/api/tron-dex-broadcast/route.ts");
-const { connectTronWallet } = await import("../lib/tron-wallet-client.ts");
+const { connectTronWallet, executeSunSwap } = await import("../lib/tron-wallet-client.ts");
 const owner = "TTURSzCLDgaD2nWC6dd3LinNFX8CN1wzsa";
 const url = "https://alphamirror.trade/copy/" + owner + "?x=a&y=1#swap";
 const router = tron.SUNSWAP_V2_ROUTER;
@@ -143,7 +143,7 @@ test("browser-only adapter, inline session clarification and mobile header badge
   assert.match(client, /projectId: WALLETCONNECT_PROJECT_ID/);
   assert.match(panel, /isConnected && !tronAddress &&[\s\S]+Header wallet is EVM-only/);
   assert.match(panel, /Connect TRON Wallet[\s\S]+role="status"[\s\S]+Open in TronLink App/);
-  assert.match(panel, /tpl.requiresApproval[\s\S]+await signer.execute\(\{[\s\S]+SUNSWAP_SELECTORS.approve[\s\S]+await signer.execute\(tpl\)/);
+  assert.match(panel, /await executeSunSwap\(signer, quote.unsignedTxTemplate/);
   assert.match(src("components/WalletConnectButton.tsx"), /bg-accent" aria-hidden="true" \/>\s*<span className="(?![^"]*hidden)[^"]*">EVM<\/span>/);
 });
 
@@ -174,4 +174,143 @@ test("injected TronLink builds the exact approval locally and stops on rejection
     USDT.address, selectors.approve, { feeLimit: 100000000, callValue: 0 },
     [{ type: "address", value: router }, { type: "uint256", value: approval.amountInBase }], owner,
   ]]);
+});
+
+const tokenSwap = { ...approval, contractAddress: router, functionSelector: selectors.trxOut, amountInBase: "9007199254740993" };
+const approvalId = "a".repeat(64);
+const swapId = "b".repeat(64);
+const allowanceBody = { ownerAddress: owner, tokenAddress: USDT.address };
+
+function mockSwap(t, mode, allowance, results) {
+  const calls = [];
+  const stages = [];
+  function buildTx(contract, selector, amount) {
+    const kind = selector === selectors.approve ? "approval" : "swap";
+    calls.push("build " + kind);
+    assert.equal(contract, kind === "approval" ? USDT.address : router);
+    assert.equal(amount, tokenSwap.amountInBase);
+    return { kind };
+  }
+  async function sign(tx) {
+    calls.push("sign " + tx.kind);
+    return { ...tx, signed: true };
+  }
+  async function relay(tx) {
+    assert.equal(tx.signed, true);
+    calls.push("broadcast " + tx.kind);
+    return { result: true, txid: tx.kind === "approval" ? approvalId : swapId };
+  }
+  globalThis.window = mode === "injected" ? {
+    tronWeb: {
+      defaultAddress: { base58: owner },
+      transactionBuilder: {
+        async triggerSmartContract(contract, selector, options, params) {
+          return { transaction: buildTx(contract, selector, params[selector === selectors.approve ? 1 : 0].value) };
+        },
+      },
+      trx: { sign, sendRawTransaction: relay },
+    },
+  } : {};
+  t.after(() => { delete globalThis.window; });
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    const body = init.body && JSON.parse(init.body);
+    if (path === "/api/tron-dex-allowance") {
+      calls.push("allowance");
+      assert.deepEqual(body, allowanceBody);
+      return Response.json({ allowance });
+    }
+    if (path === "/api/tron-dex-build") {
+      return Response.json({ transaction: buildTx(body.contractAddress, body.functionSelector, body.amountInBase) });
+    }
+    if (path === "/api/tron-dex-broadcast") return Response.json(await relay(body));
+    calls.push(path);
+    const result = results.shift();
+    return Response.json(tron.parseTronTxStatus(result ? { receipt: { result } } : {}));
+  });
+  async function run() {
+    const signer = await connectTronWallet({ address: owner, connect() {}, signTransaction: sign });
+    assert.equal(signer.mode, mode);
+    return executeSunSwap(signer, tokenSwap, (message) => stages.push(message), {
+      intervalMs: 2500, timeoutMs: 5000, sleep: async (ms) => { calls.push(ms); },
+    });
+  }
+  return { calls, stages, run };
+}
+
+const swapSteps = ["build swap", "sign swap", "broadcast swap"];
+const poll = "/api/tron-dex-tx?txid=" + approvalId;
+const approvalSteps = ["allowance", "build approval", "sign approval", "broadcast approval", poll];
+for (const mode of ["injected", "walletconnect"]) {
+  test(mode + " skips approval for sufficient allowance", async (t) => {
+    const { calls, run } = mockSwap(t, mode, mode === "injected" ? tokenSwap.amountInBase : String(2n ** 256n - 1n), []);
+    assert.equal(await run(), swapId);
+    assert.deepEqual(calls, ["allowance", ...swapSteps]);
+  });
+
+  test(mode + " waits for SUCCESS before building the swap", async (t) => {
+    const { calls, stages, run } = mockSwap(t, mode, "9007199254740992", [null, "SUCCESS"]);
+    assert.equal(await run(), swapId);
+    assert.deepEqual(calls, [...approvalSteps, 2500, poll, ...swapSteps]);
+    assert.match(stages.join(" "), /Checking allowance.*Sign approval.*Waiting for approval confirmation on TRON.*sign the SunSwap.*Broadcasting swap/);
+  });
+
+  for (const failure of ["REVERT", "OUT_OF_ENERGY", "timeout"]) {
+    test(mode + " stops before swap on " + failure, async (t) => {
+      const timeout = failure === "timeout";
+      const { calls, run } = mockSwap(t, mode, "0", timeout ? [] : [failure]);
+      await assert.rejects(run(), (error) => {
+        assert.ok(error.message.includes(approvalId));
+        assert.match(error.message, timeout ? /Timed out/ : new RegExp(failure));
+        return true;
+      });
+      assert.deepEqual(calls, timeout ? [...approvalSteps, 2500, poll, 2500] : approvalSteps);
+    });
+  }
+}
+
+test("allowance ABI and TRON receipts preserve exact values", () => {
+  assert.equal(tron.encodeAllowanceParam(owner), tron.encodeAddressWord(owner) + tron.encodeAddressWord(router));
+  assert.equal(tron.decodeAllowanceHex("f".repeat(64)), 2n ** 256n - 1n);
+  assert.equal(tron.decodeAllowanceHex("0".repeat(64)), 0n);
+  for (const invalid of ["", "1", "z".repeat(64), "0".repeat(128)]) assert.throws(() => tron.decodeAllowanceHex(invalid));
+  assert.deepEqual(tron.parseTronTxStatus({}), { status: "pending", receiptResult: null, blockNumber: null });
+  for (const result of ["SUCCESS", "REVERT", "OUT_OF_ENERGY", "UNKNOWN"]) {
+    assert.deepEqual(tron.parseTronTxStatus({ blockNumber: 42, receipt: { result } }), {
+      status: result === "SUCCESS" ? "confirmed" : "reverted", receiptResult: result, blockNumber: 42,
+    });
+  }
+});
+
+test("read routes reject invalid requests before RPC and query only the fixed router and txid", async (t) => {
+  const { POST: allowance } = await import("../app/api/tron-dex-allowance/route.ts");
+  const { GET: status } = await import("../app/api/tron-dex-tx/route.ts");
+  const txRequest = (id) => new Request("https://alphamirror.trade/api/tron-dex-tx?txid=" + id);
+  tron.resetTronGridPacingForTests();
+  t.after(tron.resetTronGridPacingForTests);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+    calls.push([endpoint, JSON.parse(init.body)]);
+    return Response.json(endpoint.endsWith("triggerconstantcontract")
+      ? { result: { result: true }, constant_result: ["f".repeat(64)] }
+      : { blockNumber: 123, receipt: { result: "SUCCESS" } });
+  });
+  for (const bad of [
+    { ownerAddress: "invalid" }, { ownerAddress: owner.slice(0, -1) + "b" },
+    { tokenAddress: owner }, { tokenAddress: "TRX" }, { tokenAddress: "constructor" },
+  ]) assert.equal((await allowance(request({ ...allowanceBody, ...bad }))).status, 400);
+  for (const id of ["", "abc", "g".repeat(64), approvalId + "0"]) {
+    assert.equal((await status(txRequest(id))).status, 400);
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await (await allowance(request(allowanceBody))).json(), { allowance: String(2n ** 256n - 1n) });
+  assert.deepEqual(await (await status(txRequest(approvalId))).json(), {
+    status: "confirmed", receiptResult: "SUCCESS", blockNumber: 123,
+  });
+  assert.deepEqual(calls, [
+    [tron.TRONGRID_BASE + "/wallet/triggerconstantcontract", {
+      owner_address: owner, contract_address: USDT.address, visible: true,
+      function_selector: "allowance(address,address)", parameter: tron.encodeAllowanceParam(owner),
+    }],
+    [tron.TRONGRID_BASE + "/wallet/gettransactioninfobyid", { value: approvalId }],
+  ]);
 });

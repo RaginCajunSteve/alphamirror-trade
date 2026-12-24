@@ -142,6 +142,33 @@ export function encodeAddressWord(tronBase58: string): string {
   return hex20.padStart(64, "0");
 }
 
+export function encodeAllowanceParam(owner: string): string {
+  return encodeAddressWord(owner) + encodeAddressWord(SUNSWAP_V2_ROUTER);
+}
+
+export function decodeAllowanceHex(hex: string): bigint {
+  if (typeof hex !== "string" || !/^(?:0x)?[a-f0-9]{64}$/i.test(hex)) {
+    throw new Error("Expected a single uint256 allowance");
+  }
+  return BigInt("0x" + hex.slice(-64));
+}
+
+export interface TronTxStatus {
+  status: "pending" | "confirmed" | "reverted";
+  receiptResult: string | null;
+  blockNumber: number | null;
+}
+
+export function parseTronTxStatus(info: { receipt?: { result?: string }; blockNumber?: number } | null): TronTxStatus {
+  const result = info?.receipt?.result;
+  const receiptResult = typeof result === "string" ? result : null;
+  return {
+    status: receiptResult === null ? "pending" : receiptResult === "SUCCESS" ? "confirmed" : "reverted",
+    receiptResult,
+    blockNumber: typeof info?.blockNumber === "number" && Number.isSafeInteger(info.blockNumber) ? info.blockNumber : null,
+  };
+}
+
 /**
  * Encodes SunSwap V2 getAmountsOut(uint256 amountIn, address[] path) parameter hex (without 4-byte selector).
  */
