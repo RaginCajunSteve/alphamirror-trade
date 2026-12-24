@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
       if (cached) {
         return NextResponse.json(cached, {
           headers: {
-            "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+            "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=30, stale-while-revalidate=60",
             "X-Cache": "HIT",
           },
         });
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json(payload, {
       headers: {
-        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+        "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=30, stale-while-revalidate=60",
         "X-Cache": "MISS",
       },
     });

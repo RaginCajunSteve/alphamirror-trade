@@ -55,6 +55,7 @@ test("XRPL address validation accepts classic r... addresses and rejects invalid
   assert.equal(validation.isXrplAddress("rShort"), false);
   assert.equal(validation.isXrplAddress("xPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe"), false);
   assert.equal(validation.isXrplAddress("r0OIlSjq2YGrBMTttX4GZHjKu9dyfzbpAYe"), false);
+  assert.equal(validation.isXrplAddress("rZZZZZZZZZZZZZZZZZZZZZZZZZ"), false);
   assert.equal(validation.isXrplAddress(VALID_EVM), false);
 
   const okMirror = validation.mirrorMutation.safeParse({

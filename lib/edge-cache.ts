@@ -13,8 +13,10 @@
  *   _rsc query parameter, a Range header, or a client no-cache / no-store directive is present.
  * - Never store non-200 responses, responses with Set-Cookie, or responses whose
  *   Cache-Control contains private, no-store, or no-cache.
- * - Stored copies get Cache-Control "public, s-maxage=<ttl>", because the Cache API decides
- *   freshness from that header (static pages ship s-maxage=31536000 from Next).
+ * - Stored copies get Cache-Control "public, max-age=0, must-revalidate, s-maxage=<ttl>".
+ *   The Cache API decides freshness from s-maxage (static pages ship s-maxage=31536000 from
+ *   Next). An explicit max-age=0 is required so Cloudflare does not fill in its 4-hour
+ *   Browser Cache TTL (max-age=14400) when only s-maxage is present.
  * - Every eligible or bypassed response carries "x-am-edge-cache: HIT | MISS | BYPASS".
  * - Cache errors never fail a request; the origin response is returned instead.
  * - No-op (pass-through) when caches.default is unavailable (Node, dev, tests).
@@ -148,6 +150,11 @@ export function isEdgeCacheableResponse(response: Response): boolean {
   return true;
 }
 
+/** Browser + edge Cache-Control for a stored/served allowlisted response. */
+export function edgeCacheControl(ttl: number): string {
+  return `public, max-age=0, must-revalidate, s-maxage=${ttl}`;
+}
+
 /** Cache key: the full URL (path + query string), always as GET, namespaced by a version tag. */
 export function edgeCacheKey(request: Request): Request {
   const url = new URL(request.url);
@@ -156,9 +163,15 @@ export function edgeCacheKey(request: Request): Request {
   return new Request(url.toString(), { method: "GET" });
 }
 
-function withStatus(response: Response, status: EdgeCacheStatus, headOnly: boolean): Response {
+function withStatus(
+  response: Response,
+  status: EdgeCacheStatus,
+  headOnly: boolean,
+  cacheControl?: string,
+): Response {
   const headers = new Headers(response.headers);
   headers.set(EDGE_CACHE_HEADER, status);
+  if (cacheControl) headers.set("Cache-Control", cacheControl);
   const body = headOnly ? null : response.body;
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -211,7 +224,11 @@ export async function withEdgeCache(
   try {
     const hit = await cache.match(key);
     if (hit) {
-      if (isEdgeCacheableResponse(hit)) return withStatus(hit, "HIT", isHead);
+      if (isEdgeCacheableResponse(hit)) {
+        // Rewrite Cache-Control on HIT so previously stored copies without max-age cannot
+        // pick up Cloudflare's default 4-hour browser TTL.
+        return withStatus(hit, "HIT", isHead, edgeCacheControl(decision.rule.ttl));
+      }
       // Defensive: never serve a stored entry that would not be storable today.
     }
   } catch {
@@ -224,7 +241,7 @@ export async function withEdgeCache(
   if (!isHead && isEdgeCacheableResponse(response)) {
     try {
       const headers = new Headers(response.headers);
-      headers.set("Cache-Control", `public, s-maxage=${decision.rule.ttl}`);
+      headers.set("Cache-Control", edgeCacheControl(decision.rule.ttl));
       headers.delete(EDGE_CACHE_HEADER);
       const stored = new Response(response.clone().body, { status: 200, headers });
       schedule(ctx, cache.put(key, stored).catch(() => undefined));
@@ -233,5 +250,6 @@ export async function withEdgeCache(
     }
   }
 
-  return withStatus(response, "MISS", false);
+  const cacheControl = isEdgeCacheableResponse(response) ? edgeCacheControl(decision.rule.ttl) : undefined;
+  return withStatus(response, "MISS", false, cacheControl);
 }

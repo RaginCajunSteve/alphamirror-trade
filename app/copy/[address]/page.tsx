@@ -2,8 +2,6 @@ import Link from "next/link";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { LegalNotice } from "@/components/LegalNotice";
 import { notFound } from "next/navigation";
-import fs from "fs";
-import path from "path";
 import { LiveMirrorGuide } from "@/components/LiveMirrorGuide";
 import { MirrorConfigForm } from "@/components/MirrorConfigForm";
 import { SolanaCopyPanel } from "@/components/SolanaCopyPanel";
@@ -16,8 +14,24 @@ import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
 import { getDataContext } from "@/lib/data-adapter";
 import { formatAddress } from "@/lib/scoring";
-import { detectAddressChain, isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { detectAddressChain, EVM_ADDRESS_RE, isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { isBurnAddress } from "@/lib/indexer/shared/burn-addresses.mjs";
 import type { Metadata } from "next";
+
+/** Native-token placeholder; never a copyable trader wallet. */
+const NATIVE_PLACEHOLDER = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
+function isUncopyableAddress(address: string): boolean {
+  return isBurnAddress(address) || address.trim().toLowerCase() === NATIVE_PLACEHOLDER;
+}
+
+function assertCopyableAddress(address: string): void {
+  if (!detectAddressChain(address) || isUncopyableAddress(address)) notFound();
+}
+
+function lookupAddress(address: string): string {
+  return EVM_ADDRESS_RE.test(address) ? address.toLowerCase() : address;
+}
 
 export async function generateMetadata({
   params,
@@ -25,28 +39,17 @@ export async function generateMetadata({
   params: Promise<{ address: string }>;
 }): Promise<Metadata> {
   const { address } = await params;
-  if (!detectAddressChain(address)) notFound();
+  assertCopyableAddress(address);
   return {
     title: `Copy ${formatAddress(address)}`,
     alternates: { canonical: `/copy/${address}` },
   };
 }
 
-export async function generateStaticParams() {
-  try {
-    const dataDir = path.join(process.cwd(), "data");
-    const eliteRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "leaderboard-elite.json"), "utf8"));
-    const candsRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "leaderboard-candidates.json"), "utf8"));
-
-    const eliteAddrs = (eliteRaw.wallets || eliteRaw || []).map((w: { address?: string }) => w.address).filter(Boolean) as string[];
-    const candAddrs = (candsRaw.wallets || candsRaw || []).slice(0, 20).map((w: { address?: string }) => w.address).filter(Boolean) as string[];
-
-    const all = Array.from(new Set([...eliteAddrs, ...candAddrs]));
-    return all.map((address) => ({ address }));
-  } catch {
-    return [];
-  }
-}
+// Ranked wallets live in KV at runtime. Prerendering at build (when KV is empty)
+// baked lowercase /copy/<addr> routes as 404 and cached burn-address notFound() as 500.
+export const dynamic = "force-dynamic";
+export const dynamicParams = true;
 
 export default async function CopyWalletPage({
   params,
@@ -54,7 +57,8 @@ export default async function CopyWalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
-  if (!detectAddressChain(address)) notFound();
+  assertCopyableAddress(address);
+  const resolvedAddress = lookupAddress(address);
 
   if (isStellarAddress(address)) {
     return (
@@ -132,7 +136,7 @@ export default async function CopyWalletPage({
   }
 
   if (isXrplAddress(address)) {
-    const wallet = await getWalletBasicFromIndexer(address);
+    const wallet = await getWalletBasicFromIndexer(resolvedAddress);
     return (
       <>
       <div className="space-y-6">
@@ -160,8 +164,8 @@ export default async function CopyWalletPage({
   }
 
   const wallet =
-    (await getWalletBasicFromIndexer(address)) ??
-    (await findBinanceBscWallet(address, await getDataContext()));
+    (await getWalletBasicFromIndexer(resolvedAddress)) ??
+    (await findBinanceBscWallet(resolvedAddress, await getDataContext()));
   if (!wallet) notFound();
 
   const directDexChains = wallet.chainsActive.filter((c): c is DirectDexChain => isDirectDexChain(c));

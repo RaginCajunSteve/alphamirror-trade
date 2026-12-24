@@ -153,7 +153,7 @@ export async function GET(req: NextRequest) {
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=10, stale-while-revalidate=20",
+        "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=10, stale-while-revalidate=20",
       },
     },
   );

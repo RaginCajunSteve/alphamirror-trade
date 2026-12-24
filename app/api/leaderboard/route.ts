@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
       "x-leaderboard-cache": status,
       "Cache-Control": bypass
         ? "no-store"
-        : "public, max-age=60, s-maxage=120, stale-while-revalidate=600",
+        : "public, max-age=0, must-revalidate, s-maxage=120, stale-while-revalidate=600",
     },
   });
 }

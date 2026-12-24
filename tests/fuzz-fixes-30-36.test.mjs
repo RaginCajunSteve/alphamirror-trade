@@ -64,11 +64,12 @@ test("#32 homepage timestamp uses a hydration-safe local time component", () => 
 
 test("#33 invalid wallet and copy routes are real 404s, not streamed soft 404s", () => {
   assert.equal(detectAddressChain("invalid"), null);
+  assert.equal(detectAddressChain("rZZZZZZZZZZZZZZZZZZZZZZZZZ"), null);
   assert.equal(detectAddressChain("0x0000000000000000000000000000000000000000"), "evm");
   assert.equal(existsSync(new URL("../app/wallet/[address]/loading.tsx", import.meta.url)), false);
   assert.equal(existsSync(new URL("../app/copy/[address]/loading.tsx", import.meta.url)), false);
-  assert.match(src("app/wallet/[address]/page.tsx"), /if \(!detectAddressChain\(address\)\) notFound\(\)/);
-  assert.match(src("app/copy/[address]/page.tsx"), /if \(!detectAddressChain\(address\)\) notFound\(\)/);
+  assert.match(src("app/wallet/[address]/page.tsx"), /if \(!detectAddressChain\(address\) \|\| isBurnAddress\(address\) \|\| address\.trim\(\)\.toLowerCase\(\) === "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"\) notFound\(\)/);
+  assert.match(src("app/copy/[address]/page.tsx"), /if \(!detectAddressChain\(address\) \|\| isUncopyableAddress\(address\)\) notFound\(\)/);
   assert.match(src("app/wallet/[address]/page.tsx"), /if \(!pageData\) notFound\(\)/);
   assert.match(src("app/copy/[address]/page.tsx"), /if \(!wallet\) notFound\(\)/);
 });

@@ -97,6 +97,7 @@ test("lib/address-format.mjs has no zod dependency and behaves exactly like lib/
   const samples = [
     "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
     "  rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe ",
+    "rZZZZZZZZZZZZZZZZZZZZZZZZZ",
     "0x1111111111111111111111111111111111111111",
     "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
     "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
@@ -106,7 +107,7 @@ test("lib/address-format.mjs has no zod dependency and behaves exactly like lib/
     "",
     "not-an-address",
   ];
-  for (const name of ["isXrplAddress", "isTronAddress", "isSolanaAddress", "isStellarAddress", "detectAddressChain"]) {
+  for (const name of ["isXrplAddress", "isValidXrplClassicAddress", "isTronAddress", "isSolanaAddress", "isStellarAddress", "detectAddressChain"]) {
     assert.equal(typeof fmt[name], "function", name);
     for (const a of samples) assert.equal(fmt[name](a), val[name](a), name + " " + JSON.stringify(a));
   }
