@@ -16,6 +16,8 @@ import { UnifiedLiveMirrors } from "@/components/UnifiedLiveMirrors";
 import {
   executionStatusHelp,
   keeperWatchChainsLabel,
+  liveExecutionNetworksLabel,
+  watcherChainsLabel,
   liveMirrorChainsLabel,
 } from "@/lib/network-config";
 
@@ -645,7 +647,7 @@ function Dashboard({ address }: { address: string }) {
         <div className="rounded-xl border border-border bg-surface p-5">
           <h2 className="font-semibold">Watcher queue (recent)</h2>
           <p className="mt-1 text-sm text-muted">
-            Alpha activity detected on {keeperWatchChainsLabel()} and XRPL (paper/client-signed signals).
+            Alpha activity detected on {watcherChainsLabel()} (XRPL, Stellar, and TRON as paper/client-signed signals; live on-chain execution stays on {liveExecutionNetworksLabel()}).
           </p>
           <ul className="mt-4 space-y-2">
             {queue.slice(0, 8).map((q) => (

@@ -30,13 +30,27 @@ export const WATCH_CHAINS: Chain[] = [
   "stellar",
 ];
 
-/** Keeper cron polls alpha-wallet activity on these chains (subset of WATCH_CHAINS). */
+/** Keeper cron polls alpha-wallet activity on these EVM chains (all 10 EVM chains in WATCH_CHAINS). */
 export const KEEPER_WATCH_CHAINS: Chain[] = [
   "ethereum",
   "base",
   "arbitrum",
   "optimism",
+  "polygon",
+  "unichain",
+  "linea",
+  "bsc",
+  "avalanche",
+  "scroll",
 ];
+
+/** Non-EVM chains the keeper cron polls for paper / client-signed signals (Solana excluded). */
+export const KEEPER_WATCH_NON_EVM_CHAINS: Chain[] = ["xrpl", "stellar", "tron"];
+
+/** Every chain the 2-minute watcher records signals on: 10 EVM + XRPL, Stellar, TRON. */
+export function watcherChainsLabel(): string {
+  return [...KEEPER_WATCH_CHAINS, ...KEEPER_WATCH_NON_EVM_CHAINS].map((c) => chainLabels[c]).join(", ");
+}
 
 export const EXECUTION_CHAIN_KEY: Chain = "base";
 
