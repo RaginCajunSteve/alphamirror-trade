@@ -3,7 +3,7 @@
  * Jupiter/DFlow swap routing, Helius Priority Fees, and Helius Sender (/fast).
  */
 import { walletFetch } from "../wallet-auth-client";
-import { Connection, VersionedTransaction } from '@solana/web3.js';
+import type { Connection } from '@solana/web3.js';
 import {
   broadcastSolanaTransaction,
   requestSolanaSwap,
@@ -118,6 +118,8 @@ export async function executeSolanaMirror(
 
   // 2. Client-side non-custodial signing via Phantom / Solflare / Backpack
   const txBuffer = Uint8Array.from(atob(built.swapTransaction), (c) => c.charCodeAt(0));
+  // Loaded on demand: @solana/web3.js is only needed once a swap transaction has been built.
+  const { VersionedTransaction } = await import('@solana/web3.js');
   const transaction = VersionedTransaction.deserialize(txBuffer);
   const signedTx = await userWallet.signTransaction(transaction);
   const signedBytes = signedTx.serialize();

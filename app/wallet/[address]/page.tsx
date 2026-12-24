@@ -127,13 +127,18 @@ export default async function WalletPage({
   const chainNames = chains.map((c) => chainLabels[c] ?? c).join(", ");
   const observedTrades = wallet.scores["90d"].tradeCount;
   const dataCtx = await getDataContext();
-  const binanceHoldings = await getBinanceHoldings(wallet.address, chains, dataCtx);
-  const transferHistory = isNonEvm
-    ? null
-    : await getWalletTransferHistory(wallet.address, chains, dataCtx);
-  const alchemyHoldings = isNonEvm
-    ? null
-    : await getAlchemyPortfolio(wallet.address, chains, dataCtx);
+  // These lookups are independent network calls; run them concurrently so the streamed
+  // page finishes in about the time of the slowest one instead of their sum.
+  // Promise.all keeps the previous error behavior: if a lookup rejects, the page still fails.
+  const [binanceHoldings, transferHistory, alchemyHoldings] = await Promise.all([
+    getBinanceHoldings(wallet.address, chains, dataCtx),
+    isNonEvm
+      ? Promise.resolve(null)
+      : getWalletTransferHistory(wallet.address, chains, dataCtx),
+    isNonEvm
+      ? Promise.resolve(null)
+      : getAlchemyPortfolio(wallet.address, chains, dataCtx),
+  ]);
 
   return (
     <div className="space-y-8">

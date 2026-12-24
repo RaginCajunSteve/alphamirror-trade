@@ -3,7 +3,7 @@
  * Adapted from alphamirror-prod for alphamirror.trade Next.js
  */
 import { walletFetch } from "../wallet-auth-client";
-import { ethers } from 'ethers';
+import type { BrowserProvider } from 'ethers';
 import type { PendingMirror, WalletWindow } from './types';
 import { switchToBscForTarget, type Eip1193Provider } from '../bsc-wallet-switch';
 
@@ -16,7 +16,9 @@ export async function getPendingBscMirrors(userId: string) {
   return data.pending || [];
 }
 
-export async function executeBscClientMirror(pending: PendingMirror, provider: ethers.BrowserProvider, connectedProvider?: Eip1193Provider): Promise<string> {
+export async function executeBscClientMirror(pending: PendingMirror, provider: BrowserProvider, connectedProvider?: Eip1193Provider): Promise<string> {
+  // Dynamic import keeps ethers out of any bundle that only references this module's types.
+  const ethers = await import('ethers');
   const walletProvider = connectedProvider ?? (window as WalletWindow).ethereum;
   if (walletProvider?.request) {
     await switchToBscForTarget(walletProvider as Eip1193Provider, true);

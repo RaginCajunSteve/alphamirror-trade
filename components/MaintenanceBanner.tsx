@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { getPublicStatus } from "@/lib/ops/status";
+import { getBannerPublicStatus } from "@/lib/ops/status-cache";
 
 export async function MaintenanceBanner() {
-  const status = await getPublicStatus();
+  const status = await getBannerPublicStatus();
   if (!status.maintenance) return null;
 
   const m = status.maintenance;

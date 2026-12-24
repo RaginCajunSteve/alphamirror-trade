@@ -47,7 +47,24 @@ export async function GET(request: NextRequest) {
     wallets: payload.wallets.filter((w) => !isBurnAddress(w.address)),
   };
 
-  return NextResponse.json(safePayload, {
+  // The leaderboard table never reads equityCurve (about half of the raw JSON). Drop it from the
+  // list response unless a caller explicitly asks for it with ?include=equityCurve.
+  const includeEquityCurve = (request.nextUrl.searchParams.get("include") ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .includes("equityCurve");
+  const responsePayload = includeEquityCurve
+    ? safePayload
+    : {
+        ...safePayload,
+        wallets: safePayload.wallets.map((wallet) => {
+          const { equityCurve: _equityCurve, ...rest } = wallet;
+          void _equityCurve;
+          return rest;
+        }),
+      };
+
+  return NextResponse.json(responsePayload, {
     headers: {
       "x-leaderboard-cache": status,
       "Cache-Control": bypass
