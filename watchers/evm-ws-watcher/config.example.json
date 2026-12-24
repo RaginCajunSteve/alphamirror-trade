@@ -1,0 +1,75 @@
+{
+  "webhook_url": "https://alphamirror.trade/api/webhooks/evm-watcher",
+  "watchlist_url": "https://alphamirror.trade/api/internal/watcher-watchlist",
+  "health_bind": "127.0.0.1:9095",
+  "watchlist_refresh_secs": 60,
+  "dedupe_ttl_secs": 3600,
+  "dedupe_max_entries": 50000,
+  "ws_ping_secs": 30,
+  "ws_idle_timeout_secs": 90,
+  "chains": [
+    {
+      "name": "optimism",
+      "enabled": true,
+      "ws_url": "wss://optimism-rpc.publicnode.com",
+      "http_url": "https://mainnet.optimism.io",
+      "mode": "logs",
+      "getlogs_chunk_size": 200,
+      "max_backfill_blocks": 2000
+    },
+    {
+      "name": "base",
+      "enabled": true,
+      "ws_url": "wss://base-rpc.publicnode.com",
+      "http_url": "https://mainnet.base.org",
+      "mode": "logs",
+      "getlogs_chunk_size": 200,
+      "max_backfill_blocks": 2000
+    },
+    {
+      "name": "arbitrum",
+      "enabled": true,
+      "ws_url": "wss://arbitrum-one-rpc.publicnode.com",
+      "http_url": "https://arb1.arbitrum.io/rpc",
+      "mode": "logs",
+      "getlogs_chunk_size": 200,
+      "max_backfill_blocks": 2000
+    },
+    {
+      "name": "ethereum",
+      "enabled": true,
+      "ws_url": "wss://ethereum-rpc.publicnode.com",
+      "http_url": "https://ethereum-rpc.publicnode.com",
+      "mode": "logs",
+      "getlogs_chunk_size": 100,
+      "max_backfill_blocks": 500
+    },
+    {
+      "name": "polygon",
+      "enabled": false,
+      "ws_url": "wss://polygon-bor-rpc.publicnode.com",
+      "http_url": "https://polygon-bor-rpc.publicnode.com",
+      "mode": "logs",
+      "getlogs_chunk_size": 200,
+      "max_backfill_blocks": 1000
+    },
+    {
+      "name": "bsc",
+      "enabled": false,
+      "ws_url": "wss://bsc-rpc.publicnode.com",
+      "http_url": "https://bsc-rpc.publicnode.com",
+      "mode": "logs",
+      "getlogs_chunk_size": 200,
+      "max_backfill_blocks": 1000
+    },
+    {
+      "name": "avalanche",
+      "enabled": false,
+      "ws_url": "wss://avalanche-c-chain-rpc.publicnode.com",
+      "http_url": "https://api.avax.network/ext/bc/C/rpc",
+      "mode": "logs",
+      "getlogs_chunk_size": 200,
+      "max_backfill_blocks": 1000
+    }
+  ]
+}
