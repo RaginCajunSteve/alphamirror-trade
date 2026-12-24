@@ -255,7 +255,7 @@ export function WalletConnectButton() {
       <div className="flex items-center gap-3">
         <span className="inline-flex items-center" title="Wallet connected">
           <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
-          <span className="sr-only">Wallet connected</span>
+          <span className="ml-1 rounded-full border border-border px-1.5 text-xs">EVM</span>
         </span>
         <Link
           href="/dashboard"

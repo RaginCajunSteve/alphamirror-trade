@@ -74,6 +74,7 @@
     "@cloudflare/ai-chat": "^0.8.6",
     "@solana/web3.js": "^1.98.4",
     "@tanstack/react-query": "^5.101.0",
+    "@tronweb3/tronwallet-adapter-walletconnect": "^3.1.1",
     "agents": "^0.16.2",
     "ai": "^6.0.0",
     "ethers": "^6.17.0",

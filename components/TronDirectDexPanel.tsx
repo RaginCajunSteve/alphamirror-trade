@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { isQuotableDecimalAmount, sanitizeDecimalAmountInput } from "@/lib/tron";
+import { useAccount } from "wagmi";
+import {
+  buildTronLinkDeepLink, isQuotableDecimalAmount, sanitizeDecimalAmountInput,
+  selectTronConnectMode, SUNSWAP_SELECTORS, type SunSwapTemplate,
+} from "@/lib/tron";
+import { detectMobile, detectInAppWalletBrowser } from "@/lib/wallet-picker";
+import {
+  connectTronWallet, hasInjectedTron, injectedSigner, prepareTronWalletConnect,
+  walletConnectSigner, type TronSigner,
+} from "@/lib/tron-wallet-client";
 
 interface TronQuoteResponse {
   chain: "tron";
@@ -15,50 +24,12 @@ interface TronQuoteResponse {
   effectivePrice: number;
   route: string[];
   feeLimitSun: number;
-  unsignedTxTemplate: {
-    contractAddress: string;
-    functionSelector: string;
-    callValueSun: string;
-    feeLimitSun: number;
-    deadline: number;
-    path: string[];
-    amountInBase: string;
-    amountOutMinBase: string;
-    requiresApproval: boolean;
-    approvalToken: string | null;
-  };
+  unsignedTxTemplate: SunSwapTemplate;
   provider: string;
   highThroughput: boolean;
   nonCustodial: boolean;
   quotedAt: string;
   error?: string;
-}
-
-interface TronLinkWindow extends Window {
-  tronLink?: {
-    ready?: boolean;
-    request?: (args: { method: string }) => Promise<{ code?: number; message?: string }>;
-    tronWeb?: TronWebLike;
-  };
-  tronWeb?: TronWebLike;
-}
-
-interface TronWebLike {
-  ready?: boolean;
-  defaultAddress?: { base58?: string };
-  transactionBuilder?: {
-    triggerSmartContract: (
-      contractAddress: string,
-      functionSelector: string,
-      options: { feeLimit: number; callValue: number },
-      parameters: Array<{ type: string; value: unknown }>,
-      issuerAddress: string,
-    ) => Promise<{ result?: { result?: boolean }; transaction?: unknown }>;
-  };
-  trx?: {
-    sign: (tx: unknown) => Promise<unknown>;
-    sendRawTransaction: (signedTx: unknown) => Promise<{ result?: boolean; txid?: string; message?: string }>;
-  };
 }
 
 const TOKENS = ["TRX", "USDT", "USDD", "JST", "SUN"] as const;
@@ -78,19 +49,52 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [showUnsigned, setShowUnsigned] = useState(false);
 
-  const [tronAddress, setTronAddress] = useState<string | null>(null);
-  const [hasTronLink, setHasTronLink] = useState<boolean>(false);
+  const { isConnected } = useAccount();
+  const [signer, setSigner] = useState<TronSigner | null>(null);
+  const tronAddress = signer?.address;
+  const [adapter, setAdapter] = useState<Awaited<ReturnType<typeof prepareTronWalletConnect>> | null>(null);
+  const [injected, setInjected] = useState(false);
+  const [deepLink, setDeepLink] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState("");
   const [txStatus, setTxStatus] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
 
   useEffect(() => {
-    const win = window as TronLinkWindow;
-    const detected = Boolean(win.tronLink || win.tronWeb);
-    setHasTronLink(detected);
-    const addr = win.tronWeb?.defaultAddress?.base58 || win.tronLink?.tronWeb?.defaultAddress?.base58 || null;
-    if (addr) setTronAddress(addr);
+    const mobile = detectMobile(navigator.userAgent, window.matchMedia("(pointer: coarse)").matches, window.innerWidth);
+    const detected = hasInjectedTron();
+    const inApp = detectInAppWalletBrowser(navigator.userAgent, mobile, detected);
+    const { mode, showDeepLink } = selectTronConnectMode(detected, mobile, inApp);
+    if (mode === "injected") {
+      setInjected(true);
+      setSigner(injectedSigner());
+      return;
+    }
+    if (showDeepLink) setDeepLink(buildTronLinkDeepLink(window.location.href));
+    let active = true;
+    void prepareTronWalletConnect().then((client) => {
+      if (active) setAdapter(client);
+    }).catch(() => {
+      if (active) setConnectionStatus("WalletConnect could not load. Reload the page or open it in TronLink.");
+    });
+    return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!adapter) return;
+    const sync = () => {
+      setSigner(walletConnectSigner(adapter));
+      setConnectionStatus("");
+    };
+    sync();
+    adapter.on("disconnect", sync);
+    adapter.on("accountsChanged", sync);
+    return () => {
+      adapter.off("disconnect", sync);
+      adapter.off("accountsChanged", sync);
+    };
+  }, [adapter]);
 
   const fetchQuote = useCallback(async () => {
     if (tokenIn === tokenOut) {
@@ -133,84 +137,42 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
     return () => clearTimeout(t);
   }, [fetchQuote]);
 
-  async function connectTronLink() {
-    const win = window as TronLinkWindow;
-    if (!win.tronLink && !win.tronWeb) {
-      setTxStatus("TronLink browser extension not detected. Install TronLink or use WalletConnect / TronScan below.");
-      return;
-    }
+  async function toggleWallet() {
+    setConnecting(true);
+    setConnectionStatus(signer ? "Disconnecting…" : "Waiting for your TRON wallet…");
     try {
-      if (win.tronLink?.request) {
-        const res = await win.tronLink.request({ method: "tron_requestAccounts" });
-        if (res?.code && res.code !== 200) {
-          setTxStatus(res.message || "TronLink connection request was declined.");
-          return;
-        }
-      }
-      const tw = win.tronWeb || win.tronLink?.tronWeb;
-      const addr = tw?.defaultAddress?.base58;
-      if (addr) {
-        setTronAddress(addr);
-        setTxStatus(`Connected TronLink wallet ${addr.slice(0, 6)}…${addr.slice(-4)}`);
+      if (signer) {
+        await signer.disconnect();
+        setSigner(null);
       } else {
-        setTxStatus("Unlock TronLink and approve account access to sign swaps.");
+        setSigner(await connectTronWallet(adapter));
       }
+      setConnectionStatus("");
     } catch (err) {
-      setTxStatus(err instanceof Error ? err.message : "Failed to connect TronLink");
+      setConnectionStatus(err instanceof Error ? err.message : "TRON connection failed.");
+    } finally {
+      setConnecting(false);
     }
   }
 
   async function executeClientSignedSwap() {
-    if (!quote) return;
-    const win = window as TronLinkWindow;
-    const tw = win.tronWeb || win.tronLink?.tronWeb;
-    const issuer = tronAddress || tw?.defaultAddress?.base58;
-    if (!tw?.transactionBuilder || !tw?.trx || !issuer) {
-      setTxStatus("Connect TronLink first — swaps are signed strictly inside your own wallet.");
-      return;
-    }
-
+    if (!quote || !signer) return;
     setSigning(true);
-    setTxStatus("Building unsigned SunSwap V2 transaction for your TronLink signature…");
     setTxHash(null);
-
     try {
       const tpl = quote.unsignedTxTemplate;
-      const params =
-        tpl.functionSelector.startsWith("swapExactETHForTokens")
-          ? [
-              { type: "uint256", value: tpl.amountOutMinBase },
-              { type: "address[]", value: tpl.path },
-              { type: "address", value: issuer },
-              { type: "uint256", value: tpl.deadline },
-            ]
-          : [
-              { type: "uint256", value: tpl.amountInBase },
-              { type: "uint256", value: tpl.amountOutMinBase },
-              { type: "address[]", value: tpl.path },
-              { type: "address", value: issuer },
-              { type: "uint256", value: tpl.deadline },
-            ];
-
-      const built = await tw.transactionBuilder.triggerSmartContract(
-        tpl.contractAddress,
-        tpl.functionSelector,
-        { feeLimit: tpl.feeLimitSun, callValue: Number(tpl.callValueSun) },
-        params,
-        issuer,
-      );
-      if (!built?.transaction) {
-        throw new Error("TronLink failed to build unsigned SunSwap transaction.");
+      if (tpl.requiresApproval) {
+        if (!tpl.approvalToken) throw new Error("Missing approval token.");
+        setTxStatus("Approve the exact input amount for SunSwap V2 in your wallet.");
+        const approval = await signer.execute({
+          ...tpl, functionSelector: SUNSWAP_SELECTORS.approve, contractAddress: tpl.approvalToken,
+          callValueSun: "0",
+        });
+        setTxHash(approval);
       }
-      setTxStatus("Waiting for your approval in TronLink…");
-      const signed = await tw.trx.sign(built.transaction);
-      const broadcast = await tw.trx.sendRawTransaction(signed);
-      if (broadcast?.txid) {
-        setTxHash(broadcast.txid);
-        setTxStatus("Broadcast confirmed to TRON network.");
-      } else {
-        throw new Error(broadcast?.message || "Broadcast failed — verify TRC-20 allowance and Energy/TRX balance.");
-      }
+      setTxStatus("Review and sign the SunSwap V2 swap in your wallet.");
+      setTxHash(await signer.execute(tpl));
+      setTxStatus("Swap broadcast to TRON. Check confirmation on TronScan.");
     } catch (err) {
       setTxStatus(err instanceof Error ? err.message : "Swap cancelled or failed in wallet.");
     } finally {
@@ -227,38 +189,37 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
           </p>
           <h2 className="mt-1 text-lg font-semibold">Client-Signed SunSwap Execution</h2>
           <p className="mt-1 text-sm text-muted">
-            Mirroring alpha wallet <span className="font-mono">{alphaAddress}</span> directly on SunSwap V2.
-            Transactions are unsigned until you approve them in TronLink.
+            Mirroring alpha wallet <span className="break-all font-mono">{alphaAddress}</span> directly on SunSwap V2.
+            Transactions are unsigned until you approve them in your TRON wallet.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={connectTronLink}
-          className="rounded-xl border border-accent/50 bg-accent/15 px-4 py-2 text-sm font-medium text-accent hover:bg-accent/25"
-        >
-          {tronAddress ? `TronLink: ${tronAddress.slice(0, 6)}…${tronAddress.slice(-4)}` : "Connect TronLink"}
-        </button>
+        {isConnected && !tronAddress && (
+          <p className="text-sm text-amber-300">
+            Header wallet is EVM-only — connect a TRON wallet below via WalletConnect or TronLink to sign SunSwap swaps.
+          </p>
+        )}
+        <div className="w-full space-y-2 text-sm">
+          <button
+            type="button"
+            onClick={toggleWallet}
+            disabled={connecting || signing || (!injected && !adapter)}
+            className="rounded-xl border border-accent/50 bg-accent/15 px-4 py-2 font-medium text-accent hover:bg-accent/25 disabled:opacity-50"
+          >
+            {tronAddress ? "Disconnect TRON" : injected ? "Connect TronLink" : "Connect TRON Wallet"}
+          </button>
+          <p role="status" className="break-all text-muted">
+            {connectionStatus || tronAddress || (!injected && !adapter ? "Loading TRON wallet options…" : "")}
+          </p>
+        </div>
+        {!injected && !tronAddress && (
+          <div className="rounded-xl border border-border/80 bg-background/60 p-4 text-xs text-muted">
+            Use WalletConnect with a TRON wallet such as TronLink Mobile, Trust Wallet or OKX Wallet.
+            {deepLink && (
+              <a className="mt-2 block text-accent hover:underline" href={deepLink}>Open in TronLink App</a>
+            )}
+          </div>
+        )}
       </div>
-
-      {!hasTronLink && (
-        <div className="rounded-xl border border-border/80 bg-background/60 p-4 text-xs text-muted">
-          <p className="font-medium text-foreground">No TronLink extension detected in this browser</p>
-          <p className="mt-1">
-            Install the official <strong>TronLink</strong> browser extension for one-click TRON signing, or use{" "}
-            <strong>WalletConnect</strong> in TronLink Mobile / Trust Wallet / OKX Wallet and verify the{" "}
-            <span className="font-mono">triggerSmartContract</span> parameters below on{" "}
-            <a
-              href="https://tronscan.org/#/contract/TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax/code"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-accent hover:underline"
-            >
-              TronScan ↗
-            </a>
-            .
-          </p>
-        </div>
-      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
@@ -393,10 +354,12 @@ export function TronDirectDexPanel({ alphaAddress }: { alphaAddress: string }) {
         <button
           type="button"
           onClick={executeClientSignedSwap}
-          disabled={!quote || signing}
+          disabled={!signer || !quote || signing || connecting || quoteLoading ||
+            quote.tokenIn.symbol !== tokenIn || quote.tokenOut.symbol !== tokenOut ||
+            quote.tokenIn.amount !== amountIn.trim() || quote.slippageBps !== slippageBps}
           className="rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
         >
-          {signing ? "Awaiting TronLink signature…" : "Sign & Execute Swap in TronLink"}
+          {signing ? "Awaiting wallet…" : "Sign & Execute Swap"}
         </button>
         <span className="text-xs text-muted">100% client-signed · AlphaMirror never holds keys</span>
       </div>

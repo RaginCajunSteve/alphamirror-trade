@@ -105,8 +105,11 @@ test("wagmi config covers all 10 EVM watch chains and header dialog offers Solan
   assert.doesNotMatch(header, /Connect Phantom, Solflare or Backpack from the Dashboard/);
 });
 
-test("no new wallet SDK dependencies were added", () => {
+test("only the TRON WalletConnect adapter is allowed alongside the existing wallet SDKs", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).join(" ");
+  const tronAdapter = "@tronweb3/tronwallet-adapter-walletconnect";
+  assert.ok(pkg.dependencies[tronAdapter]);
+  const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })
+    .filter((name) => name !== tronAdapter).join(" ");
   assert.doesNotMatch(deps, /appkit|reown|rainbowkit|privy|dynamic-labs|wallet-adapter/i);
 });
