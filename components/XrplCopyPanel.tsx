@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { formatAddress } from "@/lib/scoring";
-import { walletFetch } from "@/lib/wallet-auth-client";
+import { useWalletAddress, useWalletAuth, walletFetch } from "@/lib/wallet-auth-client";
 import {
   ammSwapOut,
   describeSimulateResult,
@@ -120,6 +121,84 @@ interface PaperFillRecord {
   xrplPair?: string;
 }
 
+/**
+ * Inline wallet sign-in shown right under the XRPL paper buttons when /api/mirrors returns 401.
+ * Uses the same prefetched-nonce sign-in as WalletGate, so MetaMask is called inside the tap.
+ */
+function PaperInlineSignIn({ onSignedIn }: { onSignedIn: () => void }) {
+  const address = useWalletAddress();
+  if (!address) {
+    return (
+      <div className="rounded-lg border border-amber-400/40 bg-amber-400/5 p-3 text-xs space-y-2" data-testid="xrpl-paper-signin">
+        <p className="text-amber-300">
+          Sign in with your wallet first. Paper mirrors are saved to your signed-in account. Connect your wallet
+          (top right), then sign in and tap the button again.
+        </p>
+        <Link href="/dashboard" className="inline-block text-accent hover:underline">Connect and sign in on the dashboard →</Link>
+      </div>
+    );
+  }
+  return <PaperInlineSignInForAddress address={address} onSignedIn={onSignedIn} />;
+}
+
+function PaperInlineSignInForAddress({ address, onSignedIn }: { address: string; onSignedIn: () => void }) {
+  const { authenticated, busy, phase, error, signIn, cancel } = useWalletAuth(address);
+  const retried = useRef(false);
+  const sawSignedOut = useRef(false);
+  useEffect(() => {
+    if (busy) return;
+    if (!authenticated) {
+      sawSignedOut.current = true;
+      return;
+    }
+    // Only auto-retry after the user signs in here. If the session already looked valid when the
+    // server said 401, don't loop; let the user tap Retry.
+    if (sawSignedOut.current && !retried.current) {
+      retried.current = true;
+      onSignedIn();
+    }
+  }, [authenticated, busy, onSignedIn]);
+  if (authenticated) {
+    return (
+      <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3 text-xs space-y-2" data-testid="xrpl-paper-signin" role="status">
+        <p className="text-emerald-400">Signed in.</p>
+        <button type="button" onClick={onSignedIn}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-black">
+          Retry
+        </button>
+      </div>
+    );
+  }
+  const label = phase === "checking"
+    ? "Checking session…"
+    : phase === "signing"
+      ? "Waiting for signature…"
+      : phase === "verifying"
+        ? "Verifying…"
+        : "Sign message to continue";
+  return (
+    <div className="rounded-lg border border-amber-400/40 bg-amber-400/5 p-3 text-xs space-y-2" data-testid="xrpl-paper-signin">
+      <p className="text-amber-300">
+        Your wallet <span className="font-mono break-all">{formatAddress(address)}</span> is connected but not signed in yet.
+        Sign the message to save this paper mirror to your account. It does not move funds.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy} onClick={signIn} aria-busy={busy}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-black disabled:opacity-60">
+          {busy && phase !== "idle" ? label : "Sign message to continue"}
+        </button>
+        {busy && phase !== "checking" && (
+          <button type="button" onClick={cancel}
+            className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:border-accent/50">
+            Cancel
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="text-red-400">{error}</p>}
+    </div>
+  );
+}
+
 const PAPER_SIM_COST_BPS = 30; // matches workers/paper-pnl.mjs PAPER_COST_BPS (0.30% fee + slippage)
 const XRPL_PAPER_LABEL = "Paper / Simulated — no on-chain XRPL transaction";
 
@@ -218,6 +297,11 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
   const [paperMsg, setPaperMsg] = useState<string | null>(null);
   const [paperErr, setPaperErr] = useState<string | null>(null);
   const [paperNeedsSignIn, setPaperNeedsSignIn] = useState(false);
+  const [fillMsg, setFillMsg] = useState<string | null>(null);
+  const [fillErr, setFillErr] = useState<string | null>(null);
+  const [fillNeedsSignIn, setFillNeedsSignIn] = useState(false);
+  const [paperRedirecting, setPaperRedirecting] = useState(false);
+  const router = useRouter();
   const [paperFill, setPaperFill] = useState<PaperFillRecord | null>(null);
 
   const pair = useMemo(() => XRPL_PAIRS.find((p) => p.id === pairId) ?? XRPL_PAIRS[0], [pairId]);
@@ -591,6 +675,7 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
     setPaperMsg(null);
     setPaperErr(null);
     setPaperNeedsSignIn(false);
+    let redirecting = false;
     try {
       const cap = Number(paperCapUsd);
       if (!Number.isFinite(cap) || cap <= 0) throw new Error("Enter a positive per-trade USD size.");
@@ -615,20 +700,24 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
       if (!res.ok) throw new Error(json.error ?? "Could not start the XRPL paper mirror.");
       setPaperMsg(
         "Paper / Simulated — XRPL paper mirror " + (json.mirror?.id ?? "") + " is active for " + formatAddress(alphaAddress) +
-          " (up to $" + cap + " per mirrored trade (~" + paperSizeXrp + " XRP reference size), " + paperSlippagePct + "% slippage guardrail). Queued XRPL alpha trades are filled as paper executions at the live XRP/USD price.",
+          ". Opening your dashboard…",
       );
+      // Take the user to the page that displays the new mirror.
+      redirecting = true;
+      setPaperRedirecting(true);
+      router.push("/dashboard");
     } catch (err) {
       setPaperErr(err instanceof Error ? err.message : "Could not start the XRPL paper mirror.");
     } finally {
-      setPaperBusy(null);
+      if (!redirecting) setPaperBusy(null);
     }
   }
 
   async function simulateXrplPaperFill() {
     setPaperBusy("fill");
-    setPaperMsg(null);
-    setPaperErr(null);
-    setPaperNeedsSignIn(false);
+    setFillMsg(null);
+    setFillErr(null);
+    setFillNeedsSignIn(false);
     setPaperFill(null);
     try {
       if (!quote || !quoteMatchesInputs) throw new Error("Fetch a live XRPL quote for this pair and amount first.");
@@ -648,15 +737,15 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
         }),
       });
       if (res.status === 401) {
-        setPaperNeedsSignIn(true);
+        setFillNeedsSignIn(true);
         return;
       }
       const json = (await res.json().catch(() => ({}))) as { execution?: PaperFillRecord; error?: string };
       if (!res.ok || !json.execution) throw new Error(json.error ?? "Could not record the XRPL paper fill.");
       setPaperFill(json.execution);
-      setPaperMsg("Paper / Simulated fill recorded. It appears under Recent mirror activity on your dashboard.");
+      setFillMsg("Paper / Simulated fill recorded. It appears under Recent mirror activity on your dashboard.");
     } catch (err) {
-      setPaperErr(err instanceof Error ? err.message : "Could not record the XRPL paper fill.");
+      setFillErr(err instanceof Error ? err.message : "Could not record the XRPL paper fill.");
     } finally {
       setPaperBusy(null);
     }
@@ -735,10 +824,19 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
                 </select>
               </label>
             </div>
-            <button type="button" disabled={paperBusy !== null} onClick={startXrplPaperMirror}
+            <button type="button" disabled={paperBusy !== null || paperRedirecting} onClick={startXrplPaperMirror}
               className="rounded-xl bg-accent px-5 py-2 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50">
-              {paperBusy === "mirror" ? "Starting paper mirror…" : "Start Automated XRPL Paper Mirror"}
+              {paperRedirecting ? "Opening dashboard…" : paperBusy === "mirror" ? "Starting paper mirror…" : "Start Automated XRPL Paper Mirror"}
             </button>
+            <div className="space-y-2 empty:hidden" data-testid="xrpl-paper-mirror-feedback" aria-live="polite">
+              {paperNeedsSignIn && <PaperInlineSignIn onSignedIn={() => void startXrplPaperMirror()} />}
+              {paperMsg && (
+                <p className="text-xs text-emerald-400" data-testid="xrpl-paper-mirror-status">
+                  {paperMsg} <Link href="/dashboard" className="text-accent hover:underline">View on dashboard →</Link>
+                </p>
+              )}
+              {paperErr && <p className="text-xs text-red-400" role="alert" data-testid="xrpl-paper-mirror-error">{paperErr}</p>}
+            </div>
             <p className="text-xs text-muted">Paper / Simulated — the keeper records simulated fills for queued XRPL trades from {formatAddress(alphaAddress)}, priced at the live XRP/USD price and marked to market.</p>
           </div>
 
@@ -790,20 +888,18 @@ export function XrplCopyPanel({ alphaAddress }: { alphaAddress: string }) {
                 <p>Opening paper PnL: {paperFill.pnlUsd >= 0 ? "+" : ""}${paperFill.pnlUsd.toFixed(2)} (after the simulated 0.30% cost)</p>
               </div>
             )}
-          </div>
 
-          {paperNeedsSignIn && (
-            <p className="text-xs text-amber-300" data-testid="xrpl-paper-signin">
-              Sign in with your wallet first (connect and sign in from the <Link href="/dashboard" className="text-accent hover:underline">dashboard</Link>), then retry. Paper mirrors are saved to your signed-in account.
-            </p>
-          )}
-          {paperMsg && (
-            <p className="text-xs text-emerald-400">
-              {paperMsg} <Link href="/dashboard" className="text-accent hover:underline">View on dashboard →</Link>
-            </p>
-          )}
-          {paperErr && <p className="text-xs text-red-400">{paperErr}</p>}
-          {errorMsg && tradeMode === "paper" && <p className="text-xs text-red-400">{errorMsg}</p>}
+            <div className="space-y-2 empty:hidden" data-testid="xrpl-paper-fill-feedback" aria-live="polite">
+              {fillNeedsSignIn && <PaperInlineSignIn onSignedIn={() => void simulateXrplPaperFill()} />}
+              {fillMsg && (
+                <p className="text-xs text-emerald-400">
+                  {fillMsg} <Link href="/dashboard" className="text-accent hover:underline">View on dashboard →</Link>
+                </p>
+              )}
+              {fillErr && <p className="text-xs text-red-400" role="alert">{fillErr}</p>}
+              {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
+            </div>
+          </div>
         </div>
       )}
 
