@@ -6,6 +6,14 @@ import { createPortal } from "react-dom";
 import { useAccount, useConnect, useDisconnect, type Connector } from "wagmi";
 import { formatAddress } from "@/lib/scoring";
 import { LegalNotice } from "@/components/LegalNotice";
+import { ConnectSolana } from "@/components/WalletGate";
+import { useWalletAddress } from "@/lib/wallet-auth-client";
+import {
+  buildEvmPickerOptions,
+  detectInAppWalletBrowser,
+  detectMobile,
+  type PickerOption,
+} from "@/lib/wallet-picker";
 
 const METAMASK_URL = "https://metamask.io/download/";
 
@@ -15,9 +23,16 @@ function hasInjectedEvm(): boolean {
   return typeof window !== "undefined" && Boolean((window as EthereumWindow).ethereum);
 }
 
+function hasInjectedSolana(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as Window & { solana?: unknown; phantom?: unknown; solflare?: unknown; backpack?: unknown };
+  return Boolean(w.solana || w.phantom || w.solflare || w.backpack);
+}
+
 function isMobileBrowser(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  if (typeof navigator === "undefined" || typeof window === "undefined") return false;
+  const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  return detectMobile(navigator.userAgent, coarse, window.innerWidth);
 }
 
 function isRejection(err: unknown): boolean {
@@ -34,9 +49,29 @@ function errorMessage(err: unknown): string {
   return "Connection failed. Try again.";
 }
 
+function WalletIcon({ icon, label }: { icon?: string; label: string }) {
+  if (icon) {
+    return (
+      // Wallet icons are data: URIs announced over EIP-6963 (or https URLs); next/image is not needed.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={icon} alt="" aria-hidden="true" className="h-6 w-6 shrink-0 rounded-md" width={24} height={24} />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-2 text-[10px] font-semibold text-muted"
+    >
+      {label.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 /**
- * EVM wallet picker: MetaMask, Browser Wallet (any injected EIP-1193 wallet),
- * and WalletConnect (QR on desktop, wallet deep links on mobile).
+ * EVM wallet picker: every browser wallet wagmi discovers over EIP-6963 (Rabby,
+ * Coinbase Wallet, Trust Wallet, OKX Wallet, MetaMask, ...), with MetaMask and a
+ * generic Browser Wallet fallback, plus WalletConnect (QR on desktop, wallet deep
+ * links on mobile). WalletConnect is listed first on mobile outside in-app wallet browsers.
  */
 export function EvmWalletPicker({
   onConnected,
@@ -47,16 +82,31 @@ export function EvmWalletPicker({
   const [error, setError] = useState<string | null>(null);
   const [injected, setInjected] = useState<boolean | null>(null);
   const [mobile, setMobile] = useState(false);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
 
   useEffect(() => {
-    setInjected(hasInjectedEvm());
-    setMobile(isMobileBrowser());
+    // Extensions can announce (EIP-6963) or inject shortly after hydration.
+    const refresh = () => {
+      const hasEvm = hasInjectedEvm();
+      const isMobile = isMobileBrowser();
+      setInjected(hasEvm);
+      setMobile(isMobile);
+      setInAppBrowser(
+        detectInAppWalletBrowser(navigator.userAgent, isMobile, hasEvm || hasInjectedSolana()),
+      );
+    };
+    refresh();
+    window.addEventListener("eip6963:announceProvider", refresh);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    const id = window.setInterval(refresh, 1000);
+    const stop = window.setTimeout(() => window.clearInterval(id), 5000);
+    return () => {
+      window.removeEventListener("eip6963:announceProvider", refresh);
+      window.clearInterval(id);
+      window.clearTimeout(stop);
+    };
   }, []);
-
-  const metaMaskConnector = connectors.find((c) => c.id === "metaMask" || c.id === "metaMaskSDK");
-  const injectedConnector = connectors.find((c) => c.id === "injected");
-  const wcConnector = connectors.find((c) => c.id === "walletConnect");
 
   async function pick(connector: Connector | undefined, label: string) {
     setError(null);
@@ -64,7 +114,7 @@ export function EvmWalletPicker({
       setError(`${label} is not available right now. Try another option.`);
       return;
     }
-    setPendingId(connector.id);
+    setPendingId(connector.uid ?? connector.id);
     try {
       await connectAsync({ connector });
       onConnected?.();
@@ -77,56 +127,46 @@ export function EvmWalletPicker({
   }
 
   const busy = isPending || pendingId !== null;
-  const activeId = pendingId ?? (variables?.connector as Connector | undefined)?.id;
+  const activeConnector = variables?.connector as Connector | undefined;
+  const activeId = pendingId ?? activeConnector?.uid ?? activeConnector?.id;
   const row =
-    "flex w-full items-center justify-between rounded-lg border border-border px-4 py-3 text-left text-sm hover:border-accent/60 transition-colors disabled:opacity-50";
+    "flex w-full items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left text-sm hover:border-accent/60 transition-colors disabled:opacity-50";
 
-  const options: { key: string; label: string; hint: string; connector: Connector | undefined; show: boolean }[] = [
-    {
-      key: "metamask",
-      label: "MetaMask",
-      hint: injected ? "Browser extension" : "Install extension",
-      connector: metaMaskConnector,
-      show: true,
-    },
-    {
-      key: "injected",
-      label: "Browser Wallet",
-      hint: "Any installed wallet extension",
-      connector: injectedConnector,
-      show: injected !== false,
-    },
-    {
-      key: "walletConnect",
-      label: "WalletConnect",
-      hint: mobile ? "Open your wallet app" : "Scan with your phone",
-      connector: wcConnector,
-      show: true,
-    },
-  ];
+  const options: PickerOption<Connector>[] = buildEvmPickerOptions<Connector>({
+    connectors,
+    hasInjected: injected,
+    mobile,
+    inAppBrowser,
+  });
+  const discoveredCount = options.filter((o) => o.kind === "discovered").length;
 
   return (
     <div className="space-y-2">
-      {options
-        .filter((o) => o.show)
-        .map((o) => (
+      {options.map((o) => {
+        const optionId = o.connector.uid ?? o.connector.id;
+        return (
           <button
             key={o.key}
             type="button"
-            data-wallet-option={o.key}
+            data-wallet-option={o.kind === "discovered" ? `discovered:${o.connector.id}` : o.key}
+            data-wallet-kind={o.kind}
             disabled={busy}
             onClick={() => {
               void pick(o.connector, o.label);
             }}
             className={row}
           >
-            <span className="font-medium">{o.label}</span>
-            <span className="text-xs text-muted">
-              {busy && activeId === o.connector?.id ? "Connecting…" : o.hint}
+            <span className="flex min-w-0 items-center gap-3">
+              <WalletIcon icon={o.icon} label={o.label} />
+              <span className="truncate font-medium">{o.label}</span>
+            </span>
+            <span className="shrink-0 text-xs text-muted">
+              {busy && activeId === optionId ? "Connecting…" : o.hint}
             </span>
           </button>
-        ))}
-      {injected === false && (
+        );
+      })}
+      {injected === false && discoveredCount === 0 && (
         <p className="text-xs text-muted">
           No browser wallet detected.{" "}
           <a href={METAMASK_URL} target="_blank" rel="noopener noreferrer" className="underline">
@@ -144,10 +184,30 @@ export function EvmWalletPicker({
   );
 }
 
+/** Solana section of the header connect dialog. Reuses the existing injected Solana connect flow. */
+function SolanaConnectSection({ onConnected }: { onConnected: () => void }) {
+  useEffect(() => {
+    const onConnectedEvent = () => onConnected();
+    window.addEventListener("solana-connected", onConnectedEvent);
+    return () => window.removeEventListener("solana-connected", onConnectedEvent);
+  }, [onConnected]);
+  return (
+    <div className="mt-4 border-t border-border pt-3" data-wallet-section="solana">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted">Solana</p>
+      <ConnectSolana />
+    </div>
+  );
+}
+
+function shortSolana(address: string): string {
+  return address.length > 12 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
+}
+
 export function WalletConnectButton() {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const { address, isConnected } = useAccount();
+  const walletAddress = useWalletAddress();
   const { disconnect } = useDisconnect();
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -200,6 +260,27 @@ export function WalletConnectButton() {
     );
   }
 
+  const solanaAddress =
+    walletAddress && !/^0x[\da-f]{40}$/i.test(walletAddress) ? walletAddress : undefined;
+
+  if (solanaAddress) {
+    // Solana sessions are owned by the injected wallet; offer the dashboard rather than a wagmi disconnect.
+    return (
+      <div className="flex items-center gap-3" data-connected-chain="solana">
+        <span className="inline-flex items-center" title="Solana wallet connected">
+          <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+          <span className="sr-only">Solana wallet connected</span>
+        </span>
+        <Link
+          href="/dashboard"
+          className="rounded-full border border-border px-3 py-1.5 text-xs font-mono text-muted"
+        >
+          {shortSolana(solanaAddress)}
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col items-end gap-1">
       <button
@@ -223,7 +304,7 @@ export function WalletConnectButton() {
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-xl"
+            className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-xl border border-border bg-surface p-5 shadow-xl"
           >
             <div className="mb-4 flex items-center justify-between">
               <h2 id={titleId} className="text-lg font-semibold">
@@ -238,10 +319,9 @@ export function WalletConnectButton() {
                 ✕
               </button>
             </div>
+            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">EVM</p>
             <EvmWalletPicker onConnected={close} />
-            <p className="mt-4 text-xs text-muted">
-              Using Solana? Connect Phantom, Solflare or Backpack from the Dashboard or a wallet&apos;s copy page.
-            </p>
+            <SolanaConnectSection onConnected={close} />
             <LegalNotice action="connecting your wallet" className="mt-3 border-t border-border pt-3" />
           </div>
         </div>,
