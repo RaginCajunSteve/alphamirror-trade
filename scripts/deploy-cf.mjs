@@ -21,5 +21,9 @@ function run(cmd, args) {
 }
 
 run("npx", ["opennextjs-cloudflare", "build", "--dangerouslyUseUnsupportedNextVersion"]);
+// Copy the prerender cache into Workers static assets (cdn-cgi/_next_cache) for the
+// staticAssetsIncrementalCache configured in open-next.config.ts. `opennextjs-cloudflare build`
+// does not do this by itself; only deploy/upload/preview do, and this script deploys with wrangler.
+run("npx", ["opennextjs-cloudflare", "populateCache", "local"]);
 // Deploy with wrangler OAuth — .env.local CLOUDFLARE_API_TOKEN lacks Workers deploy scope
 run("npx", ["wrangler", "deploy"]);

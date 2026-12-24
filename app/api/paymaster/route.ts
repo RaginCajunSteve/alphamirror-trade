@@ -46,7 +46,11 @@ export async function GET() {
   const config = readPaymasterConfig(await runtimeEnv());
   return Response.json(
     { enabled: config.enabled, chains: [...PAYMASTER_CHAIN_IDS] },
-    { headers: NO_STORE },
+    {
+      // Public, non-personalized capability flags. Browsers revalidate every time; the edge
+      // wrapper (lib/edge-cache.ts) may keep it for up to 60 s.
+      headers: { "Cache-Control": "public, max-age=0, s-maxage=60" },
+    },
   );
 }
 
