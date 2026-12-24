@@ -8,7 +8,8 @@ import { IndexerBadge } from "@/components/IndexerBadge";
 import { StrategyPlaybook } from "@/components/StrategyPlaybook";
 import { SolanaWalletView } from "@/components/SolanaWalletView";
 import { TronWalletView } from "@/components/TronWalletView";
-import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { StellarWalletView } from "@/components/StellarWalletView";
+import { isSolanaAddress, isStellarAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
 import { chainLabels } from "@/lib/seed-data";
 import { getWalletPageData } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
@@ -66,6 +67,14 @@ export default async function WalletPage({
   params: Promise<{ address: string }>;
 }) {
   const { address } = await params;
+  if (isStellarAddress(address)) {
+    return (
+      <div className="space-y-8">
+        <StellarWalletView address={address} />
+        <DisclaimerBanner compact />
+      </div>
+    );
+  }
   if (isTronAddress(address)) {
     return (
       <div className="space-y-8">

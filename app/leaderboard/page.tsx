@@ -15,6 +15,7 @@ const chainFilters: Array<{ key: "all" | Chain; label: string }> = [
   { key: "solana", label: "Solana" },
   { key: "tron", label: "TRON" },
   { key: "xrpl", label: "XRPL" },
+  { key: "stellar", label: "Stellar" },
   { key: "base", label: "Base" },
   { key: "ethereum", label: "Ethereum" },
   { key: "arbitrum", label: "Arbitrum" },

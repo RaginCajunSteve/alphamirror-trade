@@ -1,6 +1,6 @@
 import type { Chain } from "@/lib/types";
 import { isRetiredChain } from "@/lib/retired-chains";
-import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isTronAddress, isXrplAddress, isStellarAddress } from "@/lib/validation";
 import {
   batchJsonRpc,
   getCachedBlockNumber,
@@ -33,6 +33,7 @@ const LOOKBACK_BLOCKS: Record<Chain, bigint> = {
   xrpl: BigInt(0),
   solana: BigInt(0),
   tron: BigInt(0),
+  stellar: BigInt(0),
 };
 const FALLBACK_LOOKBACK_BLOCKS = BigInt(45);
 
@@ -53,9 +54,10 @@ function isNonEvm(address: string, chain?: Chain): boolean {
     chain === "xrpl" ||
     chain === "solana" ||
     chain === "tron" ||
+    chain === "stellar" ||
     isXrplAddress(address) ||
     isSolanaAddress(address) ||
-    isTronAddress(address)
+    isTronAddress(address) || isStellarAddress(address)
   );
 }
 
@@ -95,7 +97,7 @@ function emptyEnrichment(address: string, chains: Chain[], reason: string): Wall
     totalTxCount: 0,
     recentTransferCount: 0,
     dexSwapCount: 0,
-    live: nonEvmWallet || chains.includes("xrpl") || chains.includes("solana") || chains.includes("tron"),
+    live: nonEvmWallet || chains.includes("xrpl") || chains.includes("solana") || chains.includes("tron") || chains.includes("stellar"),
     swapErrors: chains
       .filter((c) => !isNonEvm(address, c))
       .map((c) => `${c}: ${reason}`),
@@ -130,7 +132,7 @@ async function computeEnrichment(
       totalTxCount: 0,
       recentTransferCount: 0,
       dexSwapCount: 0,
-      live: isNonEvm(address) || chains.includes("xrpl") || chains.includes("solana") || chains.includes("tron"),
+      live: isNonEvm(address) || chains.includes("xrpl") || chains.includes("solana") || chains.includes("tron") || chains.includes("stellar"),
       swapErrors: [],
     };
   }
@@ -234,7 +236,7 @@ async function computeEnrichment(
   const live =
     chains.includes("xrpl") ||
     chains.includes("solana") ||
-    chains.includes("tron") ||
+    chains.includes("tron") || chains.includes("stellar") ||
     activity.some((a) => a.txCount !== null) ||
     swapActivity.some((s) => s.recentTransfers !== null || s.dexSwaps !== null);
 

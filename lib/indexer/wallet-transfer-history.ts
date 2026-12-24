@@ -1,6 +1,6 @@
 import type { KvBinding } from "@/lib/data-adapter";
 import type { Chain } from "@/lib/types";
-import { isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { isSolanaAddress, isTronAddress, isXrplAddress, isStellarAddress } from "@/lib/validation";
 import {
   alchemyPaginateAssetTransfers,
   alchemyTransfersBaseUrl,
@@ -73,6 +73,7 @@ function isEvmWallet(address: string): boolean {
   return /^0x[0-9a-fA-F]{40}$/.test(address)
     && !isSolanaAddress(address)
     && !isTronAddress(address)
+    && !isStellarAddress(address)
     && !isXrplAddress(address);
 }
 

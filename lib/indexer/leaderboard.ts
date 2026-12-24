@@ -1,7 +1,7 @@
 import { getDataContext, readDataJson } from "@/lib/data-adapter";
 import { getLeaderboard as getSeedLeaderboard, getWallet as getSeedWallet } from "@/lib/seed-data";
 import type { Chain, EliteWallet, WalletScore, Window } from "@/lib/types";
-import { EVM_ADDRESS_RE, isSolanaAddress, isTronAddress, isXrplAddress } from "@/lib/validation";
+import { EVM_ADDRESS_RE, isSolanaAddress, isTronAddress, isXrplAddress, isStellarAddress } from "@/lib/validation";
 import { normalizeCurveUnits, normalizeScoreStats } from "@/lib/scoring";
 import { isRetiredChain, stripRetiredChainsFromWallet, stripRetiredChainsFromWallets } from "@/lib/retired-chains";
 import { isBurnAddress } from "./shared/burn-addresses.mjs";
@@ -94,7 +94,7 @@ export function sanitizeEliteWallets(wallets: EliteWallet[], window: Window): El
     if (!wallet || typeof wallet.address !== "string") continue;
     // Zero / burn / precompile addresses are mints and burns, not traders.
     if (isBurnAddress(wallet.address)) continue;
-    const isBoundedChain = wallet.chainsActive?.includes("xrpl") || wallet.chainsActive?.includes("tron") || isXrplAddress(wallet.address) || isTronAddress(wallet.address);
+    const isBoundedChain = wallet.chainsActive?.includes("xrpl") || wallet.chainsActive?.includes("tron") || isXrplAddress(wallet.address) || isTronAddress(wallet.address) || isStellarAddress(wallet.address);
     const s30 = sanitizeScore(wallet.scores["30d"], isBoundedChain);
     const s90 = sanitizeScore(wallet.scores["90d"], isBoundedChain);
     const s180 = sanitizeScore(wallet.scores["180d"], isBoundedChain);
@@ -217,7 +217,7 @@ async function lookupDiscoveredCandidateWallet(address: string): Promise<EliteWa
       return unscoredWallet(address, ["solana"], "Solana DEX Trader (Helius discovery)");
     }
     if (EVM_ADDRESS_RE.test(address)) {
-      const evmChains = supportedChains.filter((c) => c !== "solana" && c !== "xrpl" && c !== "tron") as Chain[];
+      const evmChains = supportedChains.filter((c) => c !== "solana" && c !== "xrpl" && c !== "tron" && c !== "stellar") as Chain[];
       if (!evmChains.length) return undefined;
       const scored = await scoreEvmWalletFromTransfers(address.toLowerCase(), evmChains);
       return scored ?? unscoredWallet(address.toLowerCase(), evmChains, "Discovered wallet (observed transfers)");
@@ -300,10 +300,10 @@ export async function getLeaderboardFromIndexer(
     wallets.map(async (wallet, idx) => {
       const isNonEvmWallet =
         wallet.chainsActive.length === 0 ||
-        wallet.chainsActive.every((c) => c === "xrpl" || c === "solana" || c === "tron") ||
+        wallet.chainsActive.every((c) => c === "xrpl" || c === "solana" || c === "tron" || c === "stellar") ||
         isXrplAddress(wallet.address) ||
         isSolanaAddress(wallet.address) ||
-        isTronAddress(wallet.address);
+        isTronAddress(wallet.address) || isStellarAddress(wallet.address);
       if (isNonEvmWallet) {
         const { data: enrichment } = await getCachedWalletEnrichment(
           wallet.address,

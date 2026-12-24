@@ -15,6 +15,7 @@ const DEFAULT_RPC: Record<Chain, string[]> = {
   xrpl: [],
   solana: [],
   tron: [],
+  stellar: [],
 };
 
 export type RpcEnv = Record<string, string | undefined>;
