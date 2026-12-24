@@ -1,4 +1,4 @@
-﻿# Dependencies
+# Dependencies
 /node_modules
 /.pnp
 .pnp.js
@@ -34,3 +34,7 @@ npm-debug.log*
 .grok/
 .ops-loop/
 *.tmp
+
+# Rust watcher build artifacts & local env
+watchers/*/target/
+watchers/*/.env

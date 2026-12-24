@@ -1,0 +1,24 @@
+[Unit]
+Description=AlphaMirror EVM WebSocket Watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gold
+Group=gold
+WorkingDirectory=/opt/alphamirror-watcher
+EnvironmentFile=/opt/alphamirror-watcher/.env
+ExecStart=/opt/alphamirror-watcher/evm-ws-watcher
+Restart=always
+RestartSec=3
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
