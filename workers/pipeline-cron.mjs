@@ -1,6 +1,7 @@
 import { executeBaseMirrorSwap } from "./base-swap.mjs";
 import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 import { entryHashes, knownTradeKeys, pruneWatcherEntry, tradeKey } from "../lib/mirror-queue-dedupe.mjs";
+import { runKeeperExclusive } from "./keeper-lock.mjs";
 import {
   assetKey,
   fetchPaperPrices,
@@ -317,8 +318,29 @@ async function watcherTick(kv, env, options = {}) {
   return queued;
 }
 
+/**
+ * Write back queue statuses without dropping entries appended while this tick ran
+ * (e.g. the Alchemy webhook queueing signal B while signal A is being processed).
+ * Status changes are applied by entry id onto the latest stored queue.
+ */
+async function writeQueueStatuses(kv, snapshot, queue) {
+  const before = new Map(snapshot.map((q) => [q?.id, q?.status]));
+  const changed = new Map();
+  for (const q of queue) {
+    if (q && before.get(q.id) !== q.status) changed.set(q.id, q.status);
+  }
+  // Nothing changed: skip the write so a concurrent append is never overwritten.
+  if (!changed.size) return;
+  const latest = await kvGet(kv, "mirror-queue.json", []);
+  const merged = (Array.isArray(latest) ? latest : []).map((q) =>
+    q && changed.has(q.id) ? { ...q, status: changed.get(q.id) } : q,
+  );
+  await kvPut(kv, "mirror-queue.json", merged);
+}
+
 async function keeperTick(kv, env) {
-  const pending = (await kvGet(kv, "mirror-queue.json", [])).filter((e) => e.status === "queued");
+  const queueSnapshot = await kvGet(kv, "mirror-queue.json", []);
+  const pending = queueSnapshot.filter((e) => e.status === "queued");
   if (pending.length === 0) return 0;
 
   const mirrors = await eligibleMirrors(
@@ -330,7 +352,7 @@ async function keeperTick(kv, env) {
     }, env.MAIN_APP),
   );
   const executions = await kvGet(kv, "mirror-executions.json", []);
-  const queue = await kvGet(kv, "mirror-queue.json", []);
+  const queue = structuredClone(queueSnapshot);
   const pk = env.MIRROR_KEEPER_PRIVATE_KEY;
 
   // Prefetch real prices for paper fills (one batched lookup per tick).
@@ -430,7 +452,7 @@ async function keeperTick(kv, env) {
   }
 
   await kvPut(kv, "mirror-executions.json", executions.slice(-500));
-  await kvPut(kv, "mirror-queue.json", queue);
+  await writeQueueStatuses(kv, queueSnapshot, queue);
   return processed;
 }
 
@@ -446,6 +468,53 @@ async function markOpenPaperTrades(kv, env) {
 
 export { watcherTick, keeperTick, markOpenPaperTrades };
 
+const KEEPER_TRIGGER_PATH = "/internal/keeper/process-queue";
+const KEEPER_TRIGGER_HEADER = "x-keeper-trigger-secret";
+
+/** Constant-time comparison of two secrets (compares SHA-256 digests so length is not leaked). */
+async function secretMatches(provided, expected) {
+  if (typeof provided !== "string" || typeof expected !== "string" || !provided || !expected) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(provided)),
+    crypto.subtle.digest("SHA-256", enc.encode(expected)),
+  ]);
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+/**
+ * Internal HTTP trigger used by the main app (alpha-wallet-mirror) through the
+ * KEEPER_WORKER service binding after the Alchemy webhook queues new signals.
+ * Only processes mirror-queue.json (no watcher poll, no paper marking), under the
+ * same lease as the cron. Fails closed when KEEPER_TRIGGER_SECRET is not configured.
+ */
+async function handleTrigger(request, env) {
+  const url = new URL(request.url);
+  if (url.pathname !== KEEPER_TRIGGER_PATH) return json({ error: "not found" }, 404);
+  if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+  const expected = typeof env.KEEPER_TRIGGER_SECRET === "string" ? env.KEEPER_TRIGGER_SECRET.trim() : "";
+  if (!expected) return json({ error: "trigger disabled" }, 503);
+  if (!(await secretMatches(request.headers.get(KEEPER_TRIGGER_HEADER), expected))) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  const kv = env.DATA_KV;
+  if (!kv) return json({ error: "storage unavailable" }, 503);
+  const result = await runKeeperExclusive(kv, env, keeperTick, { source: "webhook-trigger" });
+  console.log(`keeper trigger ran=${result.ran} processed=${result.processed} passes=${result.passes}`);
+  return json({ ok: true, ...result }, result.ran ? 200 : 202);
+}
+
 const worker = {
   async scheduled(event, env, ctx) {
     const kv = env.DATA_KV;
@@ -453,12 +522,23 @@ const worker = {
     ctx.waitUntil(
       (async () => {
         const queued = await watcherTick(kv, env);
-        const processed = await keeperTick(kv, env);
+        const run = await runKeeperExclusive(kv, env, keeperTick, { source: "cron" });
         const marked = await markOpenPaperTrades(kv, env);
         const scan = etherscanApiKey(env) ? "etherscan+rpc" : "rpc";
-        console.log(`pipeline queued=${queued} processed=${processed} marked=${marked} watch=${scan}`);
+        console.log(
+          `pipeline queued=${queued} processed=${run.processed} keeperRan=${run.ran} passes=${run.passes} marked=${marked} watch=${scan}`,
+        );
       })(),
     );
+  },
+
+  async fetch(request, env) {
+    try {
+      return await handleTrigger(request, env);
+    } catch (err) {
+      console.error("keeper trigger failed: " + (err?.message ?? err));
+      return json({ error: "trigger failed" }, 500);
+    }
   },
 };
 export default worker;
