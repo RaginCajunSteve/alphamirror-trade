@@ -9,6 +9,8 @@ import { SupportChatWidget } from "@/components/SupportChatWidget";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { Footer } from "@/components/Footer";
 import { DialogNameFix } from "@/components/DialogNameFix";
+import { ReferralCapture } from "@/components/ReferralCapture";
+import { socialMetadata } from "@/lib/share";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -30,6 +32,14 @@ export const metadata: Metadata = {
   description:
     "Explore historically top-ranked crypto wallets by risk-adjusted ROI and mirror their strategies from your own wallet. Not financial advice.",
   alternates: { canonical: "/" },
+  ...socialMetadata({
+    title: "Alpha Mirror — Non-custodial on-chain wallet rankings",
+    description:
+      "Explore historically top-ranked crypto wallets by risk-adjusted ROI and mirror their strategies from your own wallet. Not financial advice.",
+    path: "/",
+    imagePath: "/api/og?type=site",
+    imageAlt: "Alpha Mirror — non-custodial on-chain wallet rankings",
+  }),
 };
 
 export default function RootLayout({
@@ -42,6 +52,9 @@ export default function RootLayout({
       <body className={`${geistSans.variable} ${geistMono.variable} min-w-0 antialiased`}>
         <Suspense fallback={null}>
           <NavigationProgress />
+        </Suspense>
+        <Suspense fallback={null}>
+          <ReferralCapture />
         </Suspense>
         <Providers>
           <MaintenanceBanner />
