@@ -5,7 +5,7 @@ import { LegalDocument } from "@/components/LegalDocument";
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
-    "Terms of Service for Alpha Mirror, a non-custodial on-chain analytics and copy-trading software interface operated by Lightning Communications.",
+    "Terms of Service for Alpha Mirror, a non-custodial on-chain analytics and copy-trading software interface at alphamirror.trade.",
 };
 
 export default function TermsPage() {
@@ -15,8 +15,8 @@ export default function TermsPage() {
       intro={
         <p>
           These Terms of Service (the “Terms”) govern your access to and use of alphamirror.trade and
-          related software (the “Service”), operated by Alpha Mirror, operated by Lightning
-          Communications (“Alpha Mirror”, “we”, “us”). By accessing the Service, connecting a wallet,
+          related software (the “Service”), provided by Alpha Mirror (“we”, “us”). By
+          accessing the Service, connecting a wallet,
           signing a transaction, or subscribing, you agree to these Terms, our{" "}
           <Link href="/privacy">Privacy Policy</Link>, <Link href="/risk">Risk Disclosure</Link>, and{" "}
           <Link href="/refund">Billing, Auto-Renewal &amp; Cancellation Policy</Link>. If you do not
@@ -136,7 +136,7 @@ export default function TermsPage() {
       <section>
         <h2>11. Limitation of liability</h2>
         <p>
-          TO THE MAXIMUM EXTENT PERMITTED BY LAW, ALPHA MIRROR AND LIGHTNING COMMUNICATIONS WILL NOT BE
+          TO THE MAXIMUM EXTENT PERMITTED BY LAW, ALPHA MIRROR WILL NOT BE
           LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES,
           OR FOR ANY LOSS OF PROFITS, FUNDS, TOKENS, DATA, OR GOODWILL, ARISING FROM OR RELATED TO THE
           SERVICE, ANY TRANSACTION, SMART CONTRACT, KEEPER ACTION, OR THIRD-PARTY SERVICE. OUR TOTAL
@@ -150,7 +150,7 @@ export default function TermsPage() {
       <section>
         <h2>12. Indemnification</h2>
         <p>
-          You agree to indemnify and hold harmless Alpha Mirror and Lightning Communications from any
+          You agree to indemnify and hold harmless Alpha Mirror from any
           claims, losses, liabilities, and expenses (including reasonable attorneys’ fees) arising from
           your use of the Service, your transactions, or your violation of these Terms or applicable law.
         </p>
@@ -201,7 +201,7 @@ export default function TermsPage() {
       <section>
         <h2>17. Contact</h2>
         <p>
-          Alpha Mirror, operated by Lightning Communications. General and legal questions:{" "}
+          Alpha Mirror (alphamirror.trade). General and legal questions:{" "}
           <a href="mailto:support@alphamirror.trade">support@alphamirror.trade</a>. Billing questions:{" "}
           <a href="mailto:billing@alphamirror.trade">billing@alphamirror.trade</a>.
         </p>
