@@ -1,19 +1,39 @@
 /**
  * Chain + network config for the keeper pipeline worker.
- * Watch chains: Ethereum / Base / Arbitrum mainnet (alpha wallet activity).
+ * Watch chains: all 10 EVM mainnets (alpha wallet activity); XRPL / Stellar / TRON are
+ * polled separately by workers/watcher-multichain.mjs.
  * Execution chain: Base Sepolia (testnet) or Base mainnet — where MirrorRouter lives.
  */
 
-import { arbitrum, base, baseSepolia, mainnet, optimism } from "viem/chains";
+import {
+  arbitrum,
+  avalanche,
+  base,
+  baseSepolia,
+  bsc,
+  linea,
+  mainnet,
+  optimism,
+  polygon,
+  scroll,
+  unichain,
+} from "viem/chains";
+import { EVM_WATCH_CHAIN_KEYS } from "./watcher-multichain.mjs";
 import { alchemyRpcUrl, uniqueRpcUrls } from "../lib/indexer/shared/rpc-endpoints.mjs";
 
-export const WATCH_CHAIN_KEYS = ["ethereum", "base", "arbitrum", "optimism"];
+export const WATCH_CHAIN_KEYS = [...EVM_WATCH_CHAIN_KEYS];
 
 export const WATCH_VIEM_CHAINS = {
   ethereum: mainnet,
   base: base,
   arbitrum: arbitrum,
   optimism: optimism,
+  polygon: polygon,
+  unichain: unichain,
+  linea: linea,
+  bsc: bsc,
+  avalanche: avalanche,
+  scroll: scroll,
 };
 
 const DEFAULT_WATCH_RPC = {
@@ -21,6 +41,12 @@ const DEFAULT_WATCH_RPC = {
   base: ["https://mainnet.base.org"],
   arbitrum: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
   optimism: ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"],
+  polygon: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"],
+  unichain: ["https://mainnet.unichain.org", "https://unichain-rpc.publicnode.com"],
+  linea: ["https://rpc.linea.build", "https://linea-rpc.publicnode.com"],
+  bsc: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org"],
+  avalanche: ["https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com"],
+  scroll: ["https://rpc.scroll.io", "https://scroll-rpc.publicnode.com"],
 };
 
 export function getNetworkMode(env) {
@@ -33,7 +59,7 @@ export function watchRpcUrls(chainKey, env) {
   return uniqueRpcUrls([
     alchemyRpcUrl(chainKey, env),
     override,
-    ...(DEFAULT_WATCH_RPC[chainKey] ?? DEFAULT_WATCH_RPC.base),
+    ...(DEFAULT_WATCH_RPC[chainKey] ?? []),
   ]);
 }
 

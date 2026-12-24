@@ -37,6 +37,13 @@ import {
   etherscanGetOutgoingTxs,
   etherscanGetTransactionCount,
 } from "./etherscan-client.mjs";
+import {
+  cursorDelta,
+  fetchNonEvmActivity,
+  nonEvmExecutionMode,
+  nonEvmHashKnown,
+  watchTargetsForMirror,
+} from "./watcher-multichain.mjs";
 
 const RPC_TIMEOUT_MS = 8_000;
 
@@ -139,38 +146,81 @@ async function rpcRecentOutgoingTxHashes(chain, wallet, env, limit = 5) {
   return hashes;
 }
 
-async function watcherTick(kv, env) {
+// Bound each watcher tick so one slow RPC cannot stall the 2-minute cron.
+const WATCH_CONCURRENCY = 6;
+const WATCH_TICK_BUDGET_MS = 60_000;
+const WATCH_MAX_PAIRS_PER_TICK = 240;
+// Not a "chain:wallet" key, so it never collides with a pair baseline.
+const WATCH_CURSOR_KEY = "cursor:watcher-rotation";
+
+/** Run jobs with bounded concurrency; jobs not started before the deadline are left for the next tick. */
+async function runBounded(jobs, { concurrency, deadline }) {
+  let next = 0;
+  let skipped = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, jobs.length)) }, async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      if (Date.now() > deadline) {
+        skipped++;
+        continue;
+      }
+      try {
+        await jobs[i]();
+      } catch (err) {
+        console.warn("watcher job failed: " + (err?.message ?? err));
+      }
+    }
+  });
+  await Promise.all(workers);
+  return skipped;
+}
+
+/** Rotate a list so successive ticks start where the previous tick stopped. */
+function rotate(list, offset) {
+  if (!list.length) return list;
+  const o = ((Number(offset) || 0) % list.length + list.length) % list.length;
+  return [...list.slice(o), ...list.slice(0, o)];
+}
+
+async function watcherTick(kv, env, options = {}) {
   const mirrors = (await kvGet(kv, "mirrors.json", [])).filter((m) => m.status === "active");
   const state = await kvGet(kv, "watcher-state.json", {});
   const queue = await kvGet(kv, "mirror-queue.json", []);
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const deadline = Date.now() + (options.budgetMs ?? WATCH_TICK_BUDGET_MS);
+  const maxPairs = options.maxPairs ?? WATCH_MAX_PAIRS_PER_TICK;
   let queued = 0;
+  let executionsCache = null;
+  const executions = async () => (executionsCache ??= await kvGet(kv, "mirror-executions.json", []));
 
   const pairs = new Map();
   for (const m of mirrors) {
-    try {
-      const wallet = getAddress(m.alphaWallet.toLowerCase());
-      for (const chain of m.allowedChains ?? ["base"]) {
-        if (!WATCH_CHAIN_KEYS.includes(chain)) continue;
-        pairs.set(`${chain}:${wallet}`, { wallet, chain });
-      }
-    } catch {
-      /* skip invalid */
+    for (const target of watchTargetsForMirror(m, (a) => getAddress(a))) {
+      if (target.family === "evm" && !WATCH_CHAIN_KEYS.includes(target.chain)) continue;
+      pairs.set(target.chain + ":" + target.wallet, target);
     }
   }
 
-  for (const { wallet, chain } of pairs.values()) {
+  const all = [...pairs.values()].sort((a, b) =>
+    (a.chain + ":" + a.wallet).localeCompare(b.chain + ":" + b.wallet),
+  );
+  const startAt = Number(state[WATCH_CURSOR_KEY]) || 0;
+  const ordered = rotate(all, startAt).slice(0, maxPairs);
+  let visited = 0;
+
+  const pollEvm = async ({ wallet, chain }) => {
     const result = await getWalletTxCount(chain, wallet, env);
-    if (!result) continue;
+    if (!result) return;
 
     const { count: txCount, source } = result;
-    const key = `${chain}:${wallet}`;
+    const key = chain + ":" + wallet;
     const prev = state[key];
     state[key] = txCount;
 
     if (prev !== undefined && txCount > prev) {
       const delta = txCount - prev;
       const entry = {
-        id: `mq-${Date.now().toString(36)}`,
+        id: "mq-" + Date.now().toString(36) + "-" + crypto.randomUUID().slice(0, 4),
         alphaWallet: wallet,
         chain,
         newTransfers: delta,
@@ -187,7 +237,7 @@ async function watcherTick(kv, env) {
             entry.alphaTxHash = txs[0].hash;
           }
         } catch (err) {
-          console.warn(`etherscan txlist ${chain}:${wallet.slice(0, 10)}…: ${err.message}`);
+          console.warn("etherscan txlist " + chain + ":" + wallet.slice(0, 10) + "…: " + err.message);
         }
       }
       if (!entry.alphaTxHash) {
@@ -198,18 +248,68 @@ async function watcherTick(kv, env) {
             entry.alphaTxHash = hashes[0];
           }
         } catch (err) {
-          console.warn(`rpc tx scan ${chain}:${wallet.slice(0, 10)}…: ${err.message ?? err}`);
+          console.warn("rpc tx scan " + chain + ":" + wallet.slice(0, 10) + "…: " + (err.message ?? err));
         }
       }
 
       // Skip trades the Alchemy webhook (or an earlier tick) already queued or executed.
-      const known = knownTradeKeys(queue, await kvGet(kv, "mirror-executions.json", []));
+      const known = knownTradeKeys(queue, await executions());
       const fresh = pruneWatcherEntry(entry, known);
-      if (!fresh) continue;
+      if (!fresh) return;
 
       queue.push(fresh);
       queued++;
     }
+  };
+
+  const pollNonEvm = async ({ wallet, chain }) => {
+    const activity = await fetchNonEvmActivity(chain, wallet, env, fetchImpl);
+    if (!activity) return;
+    const key = chain + ":" + wallet;
+    const prev = state[key];
+    state[key] = activity.cursor;
+    const delta = cursorDelta(prev, activity);
+    if (!delta.changed) return;
+
+    const knownRows = [...queue, ...(await executions())];
+    const newest = delta.newHashes[0] ?? (activity.cursor !== "none" ? activity.cursor : null);
+    if (newest && nonEvmHashKnown(knownRows, chain, wallet, newest)) return;
+
+    const entry = {
+      id: "mq-" + Date.now().toString(36) + "-" + crypto.randomUUID().slice(0, 4),
+      alphaWallet: wallet,
+      chain,
+      newTransfers: delta.newCount,
+      timestamp: new Date().toISOString(),
+      status: "queued",
+      watchSource: chain + "-poll",
+      executionMode: nonEvmExecutionMode(mirrors, chain, wallet),
+    };
+    if (newest) {
+      entry.txHash = newest;
+      entry.alphaTxHash = newest;
+      if (delta.newHashes.length) entry.txHashes = delta.newHashes;
+    }
+    const txType = activity.types?.find?.((t) => t);
+    if (txType) entry.txType = txType;
+    if (activity.ledgerSeq != null) entry.ledgerSeq = Number(activity.ledgerSeq);
+    queue.push(entry);
+    queued++;
+  };
+
+  const jobs = ordered.map((target) => async () => {
+    visited++;
+    try {
+      if (target.family === "evm") await pollEvm(target);
+      else await pollNonEvm(target);
+    } catch (err) {
+      console.warn("watcher " + target.chain + ":" + target.wallet.slice(0, 10) + "…: " + (err?.message ?? err));
+    }
+  });
+  await runBounded(jobs, { concurrency: options.concurrency ?? WATCH_CONCURRENCY, deadline });
+
+  if (all.length) {
+    state[WATCH_CURSOR_KEY] = (startAt + Math.max(visited, 1)) % all.length;
   }
 
   await kvPut(kv, "watcher-state.json", state);
