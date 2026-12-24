@@ -391,6 +391,34 @@ export async function horizonGet<T>(
   }
 }
 
+/** Trades page size for the wallet snapshot (smaller pages keep Horizon responsive). */
+export const STELLAR_TRADES_PAGE_LIMIT = 10;
+/** Backoff before the single trades retry. */
+export const STELLAR_TRADES_RETRY_BACKOFF_MS = 450;
+
+function isTransientHorizonError(err: unknown): boolean {
+  if (!(err instanceof StellarHorizonError)) return true;
+  // 504 = timeout/abort, 502 = network error, 429 = rate limited, 5xx = Horizon unavailable.
+  return err.status === 429 || err.status >= 500;
+}
+
+/**
+ * GET with one retry on transient failures (HTTP 5xx, 429, timeout/abort, network error).
+ * Non-transient errors (e.g. 404) are not retried. Throws the last error if both attempts fail.
+ */
+export async function horizonGetWithRetry<T>(
+  path: string,
+  options: { timeoutMs?: number; fetchImpl?: typeof fetch; baseUrl?: string; backoffMs?: number } = {},
+): Promise<T> {
+  try {
+    return await horizonGet<T>(path, options);
+  } catch (err) {
+    if (!isTransientHorizonError(err)) throw err;
+    await new Promise((resolve) => setTimeout(resolve, options.backoffMs ?? STELLAR_TRADES_RETRY_BACKOFF_MS));
+    return await horizonGet<T>(path, options);
+  }
+}
+
 export interface StellarWalletSnapshot {
   chain: "stellar";
   address: string;
@@ -421,6 +449,7 @@ export async function fetchStellarWalletSnapshot(
   options: { timeoutMs?: number; fetchImpl?: typeof fetch; limit?: number } = {},
 ): Promise<StellarWalletSnapshot> {
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 50);
+  const tradesLimit = Math.min(limit, STELLAR_TRADES_PAGE_LIMIT);
   const id = encodeURIComponent(address);
   const base = { timeoutMs: options.timeoutMs ?? 8000, fetchImpl: options.fetchImpl };
   const warnings: string[] = [];
@@ -457,7 +486,7 @@ export async function fetchStellarWalletSnapshot(
 
   const [paymentsRes, tradesRes] = await Promise.allSettled([
     horizonGet<HorizonCollection<HorizonPaymentRecord>>(`/accounts/${id}/payments?order=desc&limit=${limit}`, base),
-    horizonGet<HorizonCollection<HorizonTradeRecord>>(`/accounts/${id}/trades?order=desc&limit=${limit}`, base),
+    horizonGetWithRetry<HorizonCollection<HorizonTradeRecord>>(`/accounts/${id}/trades?order=desc&limit=${tradesLimit}`, base),
   ]);
   let payments: StellarPaymentView[] = [];
   let trades: StellarTradeView[] = [];
