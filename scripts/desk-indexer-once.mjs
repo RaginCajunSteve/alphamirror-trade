@@ -73,6 +73,8 @@ console.log("DESK_RESULT " + JSON.stringify({
   walletsSkipped: meta?.walletsSkipped, eliteCount: meta?.eliteCount,
   indexerMode: meta?.indexerMode,
 }));
+// Cache push is best-effort and happens after DESK_RESULT so a sync failure still lets
+// the workflow upload leaderboard-meta.json / leaderboard-elite.json.
 if (syncAlchemyCaches) {
   try {
     console.log(`DESK_ALCHEMY_CACHE pushed ${pushCaches(dir)}`);
