@@ -1,5 +1,17 @@
 import { createConfig, createStorage, http } from "wagmi";
-import { mainnet, base, baseSepolia, arbitrum, optimism, avalanche, bsc } from "wagmi/chains";
+import {
+  mainnet,
+  base,
+  baseSepolia,
+  arbitrum,
+  optimism,
+  avalanche,
+  bsc,
+  polygon,
+  unichain,
+  linea,
+  scroll,
+} from "wagmi/chains";
 import { injected, metaMask, walletConnect } from "wagmi/connectors";
 
 // Public client-side Reown / WalletConnect project ID (not a secret).
@@ -7,7 +19,20 @@ export const WALLETCONNECT_PROJECT_ID =
   process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "3d03addecc75f505f1afbc19bd1e8be8";
 
 export const wagmiConfig = createConfig({
-  chains: [mainnet, base, baseSepolia, arbitrum, optimism, avalanche, bsc],
+  // All 10 EVM chains in WATCH_CHAINS (plus Base Sepolia for testnet).
+  chains: [
+    mainnet,
+    base,
+    baseSepolia,
+    arbitrum,
+    optimism,
+    avalanche,
+    bsc,
+    polygon,
+    unichain,
+    linea,
+    scroll,
+  ],
   connectors: [
     metaMask(),
     injected({ shimDisconnect: true }),
@@ -39,6 +64,11 @@ export const wagmiConfig = createConfig({
     [optimism.id]: http(),
     [avalanche.id]: http(),
     [bsc.id]: http("https://bsc-datasync.bnbchain.org"),
+    // polygon-rpc.com is no longer a working public endpoint; use the same public RPC as the indexer.
+    [polygon.id]: http("https://polygon-bor-rpc.publicnode.com"),
+    [unichain.id]: http(),
+    [linea.id]: http(),
+    [scroll.id]: http(),
   },
   storage: createStorage({
     storage: typeof window !== "undefined" ? window.localStorage : undefined,
