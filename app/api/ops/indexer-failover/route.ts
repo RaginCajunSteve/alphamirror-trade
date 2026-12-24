@@ -4,6 +4,7 @@ import { LEADERBOARD_KV_KEYS, WINDOW_DAYS } from "@/lib/indexer/constants";
 import { walletEnrichCacheKey, WALLET_ENRICH_TTL_SECONDS } from "@/lib/indexer/wallet-cache";
 import {
   KV_FAILOVER_STATE,
+  evmScoredAt,
   normalizeRunnerState,
   recordPi17Success,
   shouldPi17TakeOver,
@@ -114,12 +115,16 @@ export async function GET(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
   const [state, { meta, candidates }] = await Promise.all([readState(), readLeaderboard()]);
+  // Keep scoredAt as the public leaderboard timestamp. Takeover uses the EVM
+  // score time so XRPL/TRON merges cannot keep pi17 in standby.
   const scoredAt = meta?.scoredAt ?? null;
-  const decision = shouldPi17TakeOver(state, scoredAt);
+  const evmScored = evmScoredAt(meta);
+  const decision = shouldPi17TakeOver(state, evmScored);
   return Response.json({
     ok: true,
     state,
     scoredAt,
+    evmScoredAt: evmScored,
     candidateCount: candidates.length,
     shouldPi17Run: decision.shouldRun,
     decisionReason: decision.reason,

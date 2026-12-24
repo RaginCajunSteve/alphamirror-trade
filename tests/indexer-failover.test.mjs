@@ -5,7 +5,7 @@ import worker, { runLeaderboardIndexer } from "../workers/leaderboard-indexer.mj
 import {
   KV_FAILOVER_STATE, computeSwitchBackAt, defaultRunnerState, isPaywallError,
   normalizeRunnerState, recordCloudflareSuccess, shouldCloudflareSkip, shouldPi17TakeOver,
-  tripToPi17,
+  tripToPi17, evmScoredAt, PI17_EVM_STALE_HOURS,
 } from "../lib/indexer/shared/failover-state.mjs";
 
 const now = new Date("2026-12-31T09:30:00Z");
@@ -50,11 +50,52 @@ test("UTC reset, paywall classification and takeover threshold", () => {
   assert.equal(shouldPi17TakeOver(fresh, null, now).reason, "cloudflare-no-recent-success");
   assert.equal(shouldPi17TakeOver(fresh, now.toISOString(), now).shouldRun, false);
   const state = recordCloudflareSuccess(fresh, 10, now);
-  assert.equal(shouldPi17TakeOver(state, null, new Date(+now + 43200000)).shouldRun, false);
-  assert.equal(shouldPi17TakeOver(state, null, new Date(+now + 43200001)).shouldRun, true);
+  const staleMs = PI17_EVM_STALE_HOURS * 3600 * 1000;
+  assert.equal(PI17_EVM_STALE_HOURS, 8);
+  assert.equal(shouldPi17TakeOver(state, null, new Date(+now + staleMs)).shouldRun, false);
+  assert.equal(shouldPi17TakeOver(state, null, new Date(+now + staleMs + 1)).shouldRun, true);
   assert.deepEqual(normalizeRunnerState(state, new Date(midnight)).dailyCalls,
     { date: "2027-01-01", count: 0 });
   assert.equal(shouldPi17TakeOver(tripToPi17(state, "quota", now), null, now).shouldRun, true);
+});
+
+test("pi17 takes over when EVM scores are stale even if scoredAt was refreshed", () => {
+  const staleMs = PI17_EVM_STALE_HOURS * 3600 * 1000;
+  const freshScoredAt = now.toISOString();
+  const staleEvm = new Date(+now - staleMs - 1).toISOString();
+  const boundaryEvm = new Date(+now - staleMs).toISOString();
+  const freshEvm = new Date(+now - 60 * 60 * 1000).toISOString();
+  const healthy = recordCloudflareSuccess(defaultRunnerState(now), 10, now);
+
+  const merged = {
+    scoredAt: freshScoredAt,
+    evmScoredAt: staleEvm,
+    startedAt: new Date(+now - 2 * 60 * 60 * 1000).toISOString(),
+  };
+  assert.equal(evmScoredAt(merged), staleEvm);
+  assert.equal(shouldPi17TakeOver(healthy, evmScoredAt(merged), now).shouldRun, true);
+  assert.equal(shouldPi17TakeOver(healthy, evmScoredAt(merged), now).reason, "cloudflare-stale");
+
+  assert.equal(shouldPi17TakeOver(healthy, freshEvm, now).shouldRun, false);
+  assert.equal(shouldPi17TakeOver(healthy, freshEvm, now).reason, "cloudflare-healthy");
+
+  assert.equal(evmScoredAt({ scoredAt: freshScoredAt }), freshScoredAt);
+  assert.equal(shouldPi17TakeOver(defaultRunnerState(now), evmScoredAt({ scoredAt: freshScoredAt }), now).shouldRun, false);
+  assert.equal(evmScoredAt({ scoredAt: staleEvm }), staleEvm);
+  assert.equal(shouldPi17TakeOver(defaultRunnerState(now), evmScoredAt({ scoredAt: staleEvm }), now).shouldRun, true);
+  assert.equal(evmScoredAt({ scoredAt: freshScoredAt, evmScoredAt: null }), freshScoredAt);
+  assert.equal(evmScoredAt(null), null);
+  assert.equal(shouldPi17TakeOver(defaultRunnerState(now), evmScoredAt(null), now).reason, "cloudflare-no-recent-success");
+
+  assert.equal(shouldPi17TakeOver(healthy, boundaryEvm, now).shouldRun, false);
+  assert.equal(shouldPi17TakeOver(healthy, staleEvm, now).shouldRun, true);
+
+  const xrplMergeWithoutEvmField = {
+    scoredAt: freshScoredAt,
+    startedAt: new Date(+now - 10 * 60 * 60 * 1000).toISOString(),
+  };
+  assert.equal(evmScoredAt(xrplMergeWithoutEvmField), xrplMergeWithoutEvmField.startedAt);
+  assert.equal(shouldPi17TakeOver(healthy, evmScoredAt(xrplMergeWithoutEvmField), now).shouldRun, true);
 });
 
 test("success records calls and timestamp", async t => {
@@ -273,6 +314,8 @@ test("ops validates before writing, merges addresses, invalidates caches and pre
   const status = await (await call("GET")).json();
   assert.equal(status.shouldPi17Run, false);
   assert.equal(status.candidateCount, 3);
+  assert.equal(status.scoredAt, f.rows.get(meta).scoredAt);
+  assert.equal(status.evmScoredAt, f.rows.get(meta).scoredAt);
   const trip = tripToPi17(f.state(), "quota");
   f.rows.set(KV_FAILOVER_STATE, trip);
   const ranking = { byWindow: { "30d": [seed], "90d": [], "180d": [] }, wallets: [seed] };
@@ -292,4 +335,24 @@ test("ops validates before writing, merges addresses, invalidates caches and pre
   assert.equal(xrpl.eliteUpdated, true);
   assert.equal(f.rows.get(meta).scoredAt, "2026-12-23T15:45:20.924Z");
   assert.equal(f.rows.get(meta).evmScoredAt, evmBefore);
+
+  const staleEvm = new Date(Date.now() - (PI17_EVM_STALE_HOURS * 3600 * 1000) - 60_000).toISOString();
+  const freshMerge = new Date().toISOString();
+  f.rows.set(KV_FAILOVER_STATE, recordCloudflareSuccess(defaultRunnerState(), 4));
+  f.rows.set(meta, { scoredAt: freshMerge, evmScoredAt: staleEvm, startedAt: staleEvm });
+  const staleStatus = await (await call("GET")).json();
+  assert.equal(staleStatus.scoredAt, freshMerge);
+  assert.equal(staleStatus.evmScoredAt, staleEvm);
+  assert.equal(staleStatus.shouldPi17Run, true);
+  assert.equal(staleStatus.decisionReason, "cloudflare-stale");
+
+  f.rows.set(meta, { scoredAt: freshMerge, evmScoredAt: freshMerge });
+  const freshStatus = await (await call("GET")).json();
+  assert.equal(freshStatus.shouldPi17Run, false);
+  assert.equal(freshStatus.decisionReason, "cloudflare-healthy");
+
+  f.rows.set(meta, { scoredAt: freshMerge });
+  const fallbackStatus = await (await call("GET")).json();
+  assert.equal(fallbackStatus.evmScoredAt, freshMerge);
+  assert.equal(fallbackStatus.shouldPi17Run, false);
 });

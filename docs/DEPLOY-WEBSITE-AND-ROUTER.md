@@ -88,6 +88,6 @@ Required GitHub secret: `CLOUDFLARE_API_TOKEN`. Keeper still needs `MIRROR_KEEPE
 
 ## 4. pi17 failover
 
-The `alphamirror-failover` timer and Rust crate live on pi17 (`~/alphamirror-failover`). That source is not in this repository. Pi17 discovery runs do not refresh `leaderboard-meta.scoredAt`. When scores are older than 8 hours, the Cloudflare indexer scores the candidates already stored in KV, and the cron handler waits for that score run to finish.
+The `alphamirror-failover` timer and Rust crate live on pi17 (`~/alphamirror-failover`). That source is not in this repository. Pi17 discovery runs do not refresh `leaderboard-meta.scoredAt`. `GET /api/ops/indexer-failover` tells pi17 to take over when EVM scores (`evmScoredAt`, falling back to `scoredAt`) are older than 8 hours, matching `/api/status`. XRPL/TRON merges refresh `scoredAt` and do not count as an EVM rescore. When scores are older than 8 hours, the Cloudflare indexer scores the candidates already stored in KV, and the cron handler waits for that score run to finish.
 
 `npm run deploy:indexer` reads `ETHERSCAN_API_KEY` from the environment or `.env.local`. GitHub Actions has no `.env.local`. If the key is absent, the deploy keeps the secret already stored on `alpha-wallet-indexer` and continues.
