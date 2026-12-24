@@ -62,6 +62,8 @@ const ownerWallets = new Set([walletKey("0x1A3Fb6EEbee78003d0140ebD4B46Fe0ebd22C
 
 export async function effectivePlan(row: Subscription, verify?: Verify): Promise<PlanId> {
   if (ownerWallets.has(walletKey(row.userAddress))) return "pro";
+  // A paid one-time pass keeps Pro until its own expiry, whatever the subscription state.
+  if (row.passExpiresAt && Date.parse(row.passExpiresAt) > Date.now()) return "pro";
   if (row.plan !== "pro") return "free";
   if (!row.expiresAt || Date.parse(row.expiresAt) > Date.now()) return "pro";
   if (!row.stripeSubscriptionId) return "free";

@@ -9,7 +9,14 @@ import {
   sendProWelcomeReceipt,
 } from "@/lib/stripe-emails";
 import { addOpsNotifyContact } from "@/lib/ops/storage";
-import { getSubscription, getRevenueStats, recordRevenueDelta, setSubscription } from "@/lib/storage";
+import {
+  getRevenueStats,
+  getSubscription,
+  grantProPass,
+  recordRevenueDelta,
+  setSubscription,
+} from "@/lib/storage";
+import { passDaysFromSession } from "@/lib/pro-passes";
 import { plans } from "@/lib/pricing";
 
 export const runtime = "nodejs";
@@ -60,6 +67,31 @@ async function handleStripeWebhook(request: Request) {
   return delivery;
 }
 
+async function sendCheckoutReceipts(
+  stripe: Stripe,
+  userAddress: string,
+  customerId: string | undefined,
+  sessionEmail: string | null | undefined,
+) {
+  if (customerId) {
+    try {
+      await applyBillingDefaultsToCustomer(stripe, customerId);
+    } catch {
+      console.error("Stripe billing defaults failed");
+    }
+  }
+  const to = sessionEmail ?? (await customerEmail(stripe, customerId ?? null));
+  if (to) {
+    const mailed = await sendProWelcomeReceipt({
+      to,
+      walletAddress: userAddress,
+      amountUsd: proPlanAmountUsd(),
+    });
+    if (!mailed.ok) console.error("Pro welcome email failed");
+    await addOpsNotifyContact({ email: to, wallet: userAddress, source: "stripe" });
+  }
+}
+
 async function processEvent(stripe: Stripe, event: Stripe.Event) {
   const key = "stripe-webhook-processed.json";
   const processed = new Set(await readDataJson<string[]>(key, []));
@@ -70,7 +102,12 @@ async function processEvent(stripe: Stripe, event: Stripe.Event) {
   }
 
   if (event.type === "checkout.session.async_payment_failed") {
-    const { metadata, subscription } = event.data.object;
+    const { metadata, subscription, mode } = event.data.object;
+    // A failed one-time pass never granted Pro, so it must not revoke existing access.
+    if (mode === "payment") {
+      await remember();
+      return received;
+    }
     const wallet = metadata?.userAddress;
     const id = typeof subscription === "string" ? subscription : subscription?.id;
     if (wallet && id && (await getSubscription(wallet)).stripeSubscriptionId === id) {
@@ -91,6 +128,27 @@ async function processEvent(stripe: Stripe, event: Stripe.Event) {
       return received;
     }
     if (processed.has(session.id)) return received;
+
+    if (session.mode === "payment") {
+      const passDays = passDaysFromSession(session);
+      // Other one-time payments (not a Pro pass) never grant Pro.
+      if (!passDays || !userAddress) {
+        await remember();
+        return received;
+      }
+      const baseline = await getRevenueStats();
+      const passCustomerId = typeof session.customer === "string"
+        ? session.customer : session.customer?.id;
+      // grantProPass records the session ID on the wallet row in the same write.
+      const passExpiresAt = await grantProPass(userAddress, passDays, session.id, passCustomerId);
+      if (!passExpiresAt) return received;
+      const paidUsd = typeof session.amount_total === "number"
+        ? session.amount_total / 100 : plans.pro.priceUsdMonthly;
+      await recordRevenueDelta(0, paidUsd, baseline);
+      await remember(session.id);
+      await sendCheckoutReceipts(stripe, userAddress, passCustomerId, session.customer_details?.email);
+      return received;
+    }
     // The fallback revenue estimate counts Pro records, so capture it before granting.
     const baseline = await getRevenueStats();
     const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
@@ -102,23 +160,7 @@ async function processEvent(stripe: Stripe, event: Stripe.Event) {
     await recordRevenueDelta(0, plans.pro.priceUsdMonthly, baseline);
     await remember(session.id);
 
-    if (customerId) {
-      try {
-        await applyBillingDefaultsToCustomer(stripe, customerId);
-      } catch {
-        console.error("Stripe billing defaults failed");
-      }
-    }
-    const to = session.customer_details?.email ?? (await customerEmail(stripe, customerId ?? null));
-    if (to) {
-      const mailed = await sendProWelcomeReceipt({
-        to,
-        walletAddress: userAddress,
-        amountUsd: proPlanAmountUsd(),
-      });
-      if (!mailed.ok) console.error("Pro welcome email failed");
-      await addOpsNotifyContact({ email: to, wallet: userAddress, source: "stripe" });
-    }
+    await sendCheckoutReceipts(stripe, userAddress, customerId, session.customer_details?.email);
     return received;
   }
 

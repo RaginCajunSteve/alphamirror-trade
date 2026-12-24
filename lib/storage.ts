@@ -1,5 +1,6 @@
 import { getStripe } from "@/lib/stripe";
 import { effectivePlan, stripeVerifier } from "./subscription-status";
+import { stackedPassExpiry } from "./pro-passes";
 import { readDataJson, writeDataJson } from "./data-adapter";
 import type {
   FeedbackEntry,
@@ -155,26 +156,74 @@ export async function resolveSubscription(userAddress: string) {
 export async function setSubscription(
   userAddress: string,
   plan: PlanId,
-  stripe?: { stripeCustomerId?: string; stripeSubscriptionId?: string },
+  stripe?: {
+    stripeCustomerId?: string;
+    stripeSubscriptionId?: string;
+    /** Custom Pro expiry (ISO). Defaults to 30 days from now for Pro. */
+    expiresAt?: string;
+  },
 ): Promise<Subscription> {
   const subs = await readDataJson<Subscription[]>("subscriptions.json", []);
   const idx = subs.findIndex(
     (s) => sameOwner(s.userAddress, userAddress),
   );
+  const { expiresAt, ...stripeIds } = stripe ?? {};
   const row: Subscription = {
     userAddress,
     plan,
     startedAt: new Date().toISOString(),
     expiresAt:
       plan === "pro"
-        ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+        ? expiresAt ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
         : undefined,
-    ...stripe,
+    ...stripeIds,
   };
   if (idx >= 0) subs[idx] = { ...subs[idx], ...row };
   else subs.push(row);
   await writeDataJson("subscriptions.json", subs);
   return row;
+}
+
+function findSubscription(subs: Subscription[], userAddress: string) {
+  return subs.find((s) => sameOwner(s.userAddress, userAddress));
+}
+
+/** Stored row as written (not passed through effectivePlan). */
+export async function getStoredSubscription(
+  userAddress: string,
+): Promise<Subscription | undefined> {
+  return findSubscription(await readDataJson<Subscription[]>("subscriptions.json", []), userAddress);
+}
+
+const MAX_PASS_SESSIONS_PER_WALLET = 50;
+
+/**
+ * Grant or extend a one-time Pro pass exactly once per Checkout Session.
+ * Applied session IDs are recorded on the wallet's own subscription row, so the grant and
+ * its idempotency marker land in a single KV write and duplicate deliveries of
+ * checkout.session.completed / async_payment_succeeded cannot add days twice.
+ * Returns the new pass expiry, or null when this session was already applied.
+ */
+export async function grantProPass(
+  userAddress: string,
+  passDays: number,
+  sessionId: string,
+  stripeCustomerId?: string,
+): Promise<string | null> {
+  const subs = await readDataJson<Subscription[]>("subscriptions.json", []);
+  const existing = findSubscription(subs, userAddress);
+  if (existing?.passSessionIds?.includes(sessionId)) return null;
+  const passExpiresAt = stackedPassExpiry(existing, passDays);
+  const row: Subscription = {
+    ...(existing ?? { userAddress, startedAt: new Date().toISOString() }),
+    plan: "pro",
+    passExpiresAt,
+    passSessionIds: [...(existing?.passSessionIds ?? []), sessionId].slice(-MAX_PASS_SESSIONS_PER_WALLET),
+    ...(stripeCustomerId ? { stripeCustomerId } : {}),
+  };
+  const next = existing ? subs.map((s) => (s === existing ? row : s)) : [...subs, row];
+  await writeDataJson("subscriptions.json", next);
+  return passExpiresAt;
 }
 
 export async function listExecutions(userAddress?: string): Promise<MirrorExecution[]> {

@@ -86,6 +86,10 @@ export interface Subscription {
   expiresAt?: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
+  /** End of paid one-time Pro pass access; kept separate so subscription events can't erase it. */
+  passExpiresAt?: string;
+  /** Checkout Session IDs of passes already applied to this wallet (idempotency). */
+  passSessionIds?: string[];
 }
 
 export interface MirrorExecution {

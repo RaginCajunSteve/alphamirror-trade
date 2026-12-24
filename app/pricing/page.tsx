@@ -6,12 +6,17 @@ import { liveExecutionNetworksLabel } from "@/lib/network-config";
 import { LegalNotice } from "@/components/LegalNotice";
 import Link from "next/link";
 import { PricingCheckoutNotice, PricingPlanAction } from "@/components/PricingActions";
+import { PricingPassActions } from "@/components/PricingPassActions";
+import { enabledProPasses } from "@/lib/pro-passes";
 
 // Server-rendered so the plan cards are in the initial HTML. Previously the whole page was a
 // client component behind a useSearchParams Suspense boundary, so the server sent only a
 // "Loading pricing..." placeholder that was swapped for the real content after hydration,
 // causing a large layout shift (CLS ~0.72 desktop / ~0.26 mobile).
 export default function PricingPage() {
+  // Server-side flags: a pass option is only rendered when its Stripe price ID is configured.
+  const passes = enabledProPasses();
+  const anyPass = passes.pass_30d || passes.pass_365d;
   return (
     <div className="space-y-10">
       <div className="text-center">
@@ -48,17 +53,25 @@ export default function PricingPage() {
                 ))}
               </ul>
               <PricingPlanAction plan={id} />
+              {id === "pro" && <PricingPassActions passes={passes} />}
               {id === "pro" && (
                 <div className="mt-4 space-y-2 rounded-lg border border-border bg-surface-2 p-3">
                   <p className="text-xs text-muted">
-                    <strong className="text-foreground">Auto-renewal:</strong> Pro is $29/month and
-                    renews automatically each month until you cancel. Cancel anytime in the Stripe
+                    <strong className="text-foreground">Auto-renewal:</strong> The $29/month Pro
+                    subscription renews automatically each month until you cancel. Cancel anytime in the Stripe
                     Customer Portal (link in your receipt email) or by emailing{" "}
                     <a href={`mailto:${BILLING_EMAIL}`} className="text-accent underline">{BILLING_EMAIL}</a>.
                     Access continues to the end of the current billing period. No partial-month refunds
                     except where required by law or for a verified billing error.{" "}
                     <Link href="/refund" className="text-accent underline">Billing &amp; cancellation policy</Link>
                   </p>
+                  {anyPass && (
+                    <p className="text-xs text-muted">
+                      <strong className="text-foreground">One-time passes:</strong> a Pro pass is a
+                      single payment for a fixed period and does not renew. Pass access ends when the
+                      pass expires unless you buy another pass or subscribe.
+                    </p>
+                  )}
                   <LegalNotice action="subscribing" />
                 </div>
               )}

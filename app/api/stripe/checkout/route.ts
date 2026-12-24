@@ -1,7 +1,8 @@
 import { authError, getAuthenticatedSession, matchesSession } from "@/lib/wallet-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { appBaseUrl, getStripe } from "@/lib/stripe";
-import { checkoutSessionParams } from "@/lib/stripe-checkout";
+import { checkoutSessionParams, passCheckoutSessionParams } from "@/lib/stripe-checkout";
+import { isPassBillingMode, passPriceId } from "@/lib/pro-passes";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 
 export async function POST(request: NextRequest) {
@@ -12,9 +13,19 @@ export async function POST(request: NextRequest) {
   if (body?.userAddress !== undefined && !matchesSession(wallet, body.userAddress)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const stripe = getStripe();
-  const priceId = process.env.STRIPE_PRO_PRICE_ID;
+  // billingMode (alias: planType) defaults to the recurring subscription.
+  const requested = body?.billingMode ?? body?.planType ?? "subscription";
+  if (requested !== "subscription" && !isPassBillingMode(requested)) {
+    return NextResponse.json({ error: "Invalid billingMode" }, { status: 400 });
+  }
+  const passMode = isPassBillingMode(requested) ? requested : null;
 
+  const stripe = getStripe();
+  const priceId = passMode ? passPriceId(passMode) : process.env.STRIPE_PRO_PRICE_ID;
+
+  if (stripe && passMode && !priceId) {
+    return NextResponse.json({ error: "This Pro pass is not available." }, { status: 404 });
+  }
   if (!stripe || !priceId) {
     return NextResponse.json(
       { error: "Stripe not configured. Set STRIPE_SECRET_KEY and STRIPE_PRO_PRICE_ID." },
@@ -35,12 +46,17 @@ export async function POST(request: NextRequest) {
 
   const base = appBaseUrl();
   try {
+    const urls = {
+      successUrl: base + "/pricing?checkout=success",
+      cancelUrl: base + "/pricing?checkout=cancel",
+    };
     const session = await stripe.checkout.sessions.create(
-      checkoutSessionParams({
+      passMode
+        ? passCheckoutSessionParams({ priceId, userAddress, ...urls, billingMode: passMode })
+        : checkoutSessionParams({
         priceId,
         userAddress,
-        successUrl: `${base}/pricing?checkout=success`,
-        cancelUrl: `${base}/pricing?checkout=cancel`,
+        ...urls,
       }),
     );
     return NextResponse.json({ url: session.url });
