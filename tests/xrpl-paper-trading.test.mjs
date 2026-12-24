@@ -266,3 +266,68 @@ test("XrplCopyPanel offers Paper / Live toggle and keeps live signing controls",
     assert.ok(src.includes(needle), needle);
   }
 });
+
+test("startXrplPaperMirror navigates to /dashboard after the mirror is saved", () => {
+  const src = readFileSync(new URL("../components/XrplCopyPanel.tsx", import.meta.url), "utf8");
+  assert.ok(src.includes('import { useRouter } from "next/navigation";'), "uses next/navigation router");
+  const start = src.indexOf("async function startXrplPaperMirror()");
+  const end = src.indexOf("async function simulateXrplPaperFill()");
+  assert.ok(start > 0 && end > start);
+  const body = src.slice(start, end);
+  const saved = body.indexOf("if (!res.ok) throw new Error");
+  const push = body.indexOf('router.push("/dashboard")');
+  assert.ok(push > saved && saved > 0, "router.push(\"/dashboard\") runs after a successful POST /api/mirrors");
+  // 401 keeps the user on the page and shows the inline sign-in instead of redirecting.
+  const unauth = body.indexOf("res.status === 401");
+  assert.ok(unauth > 0 && unauth < push);
+  assert.ok(body.slice(unauth, saved).includes("setPaperNeedsSignIn(true)"));
+  assert.ok(!body.slice(unauth, saved).includes("router.push"));
+});
+
+test("section-1 feedback (status, error, inline sign-in) renders under the Start button, before section 2", () => {
+  const src = readFileSync(new URL("../components/XrplCopyPanel.tsx", import.meta.url), "utf8");
+  const button = src.indexOf("Start Automated XRPL Paper Mirror");
+  const feedback = src.indexOf('data-testid="xrpl-paper-mirror-feedback"');
+  const section2 = src.indexOf("2. Simulate an instant paper fill");
+  const fillButton = src.indexOf("Simulate Instant Paper Fill");
+  const fillFeedback = src.indexOf('data-testid="xrpl-paper-fill-feedback"');
+  assert.ok(button > 0 && feedback > button, "section-1 feedback comes after the Start button");
+  assert.ok(section2 > feedback, "section-1 feedback comes before section 2");
+  assert.ok(fillFeedback > fillButton && fillButton > section2, "section-2 fill feedback stays inside section 2");
+  const s1 = src.slice(feedback, section2);
+  assert.ok(s1.includes("paperNeedsSignIn && <PaperInlineSignIn"));
+  assert.ok(s1.includes("{paperErr &&"));
+  assert.ok(s1.includes("{paperMsg &&"));
+  const s2 = src.slice(fillFeedback);
+  assert.ok(s2.includes("fillNeedsSignIn && <PaperInlineSignIn"));
+  // No shared feedback block left below section 2.
+  assert.ok(!src.includes("{paperNeedsSignIn && (\n"));
+  // Inline sign-in: connected wallet gets a Sign message to continue button; otherwise a connect prompt.
+  const inline = src.slice(src.indexOf("function PaperInlineSignIn("), src.indexOf("const PAPER_SIM_COST_BPS"));
+  assert.ok(inline.includes("useWalletAddress()"));
+  assert.ok(inline.includes("useWalletAuth(address)"));
+  assert.ok(inline.includes("Sign message to continue"));
+  assert.ok(inline.includes("Connect and sign in on the dashboard"));
+});
+
+test("/dashboard lists XRPL paper mirrors without filtering them out", async () => {
+  reset();
+  const created = await mirrorsRoute.POST(post("/api/mirrors", {
+    alphaWallet: XRPL_ALPHA, chain: "xrpl", mode: "paper", allowedChains: ["xrpl"], perTradeCapUsd: 100,
+  }, await cookie()));
+  assert.equal(created.status, 200);
+  const list = await mirrorsRoute.GET(new Request("https://alphamirror.trade/api/mirrors", { headers: await cookie() }));
+  assert.equal(list.status, 200);
+  const { mirrors } = await list.json();
+  const xrpl = mirrors.find((m) => m.alphaWallet === XRPL_ALPHA);
+  assert.ok(xrpl, "XRPL paper mirror is returned by GET /api/mirrors");
+  assert.equal(xrpl.mode, "paper");
+  assert.deepEqual(xrpl.allowedChains, ["xrpl"]);
+
+  const dash = readFileSync(new URL("../app/dashboard/page.tsx", import.meta.url), "utf8");
+  // Dashboard stores the API list as-is and renders every mirror.
+  assert.ok(dash.includes("setMirrors(nextMirrors);"));
+  assert.ok(dash.includes("{mirrors.map((mirror) => ("));
+  assert.ok(!/setMirrors\([^)]*filter/.test(dash), "dashboard does not filter mirrors by chain");
+  assert.ok(!/mirrors\.filter\([^)]*(chain|xrpl|0x)/.test(dash.slice(dash.indexOf("{mirrors.map"), dash.indexOf("{mirrors.map") + 4000)));
+});
