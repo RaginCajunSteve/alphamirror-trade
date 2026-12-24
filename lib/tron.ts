@@ -142,6 +142,33 @@ export function encodeAddressWord(tronBase58: string): string {
   return hex20.padStart(64, "0");
 }
 
+export function encodeAllowanceParam(owner: string): string {
+  return encodeAddressWord(owner) + encodeAddressWord(SUNSWAP_V2_ROUTER);
+}
+
+export function decodeAllowanceHex(hex: string): bigint {
+  if (typeof hex !== "string" || !/^(?:0x)?[a-f0-9]{64}$/i.test(hex)) {
+    throw new Error("Expected a single uint256 allowance");
+  }
+  return BigInt("0x" + hex.slice(-64));
+}
+
+export interface TronTxStatus {
+  status: "pending" | "confirmed" | "reverted";
+  receiptResult: string | null;
+  blockNumber: number | null;
+}
+
+export function parseTronTxStatus(info: { receipt?: { result?: string }; blockNumber?: number } | null): TronTxStatus {
+  const result = info?.receipt?.result;
+  const receiptResult = typeof result === "string" ? result : null;
+  return {
+    status: receiptResult === null ? "pending" : receiptResult === "SUCCESS" ? "confirmed" : "reverted",
+    receiptResult,
+    blockNumber: typeof info?.blockNumber === "number" && Number.isSafeInteger(info.blockNumber) ? info.blockNumber : null,
+  };
+}
+
 /**
  * Encodes SunSwap V2 getAmountsOut(uint256 amountIn, address[] path) parameter hex (without 4-byte selector).
  */
@@ -400,4 +427,96 @@ export function formatBaseUnits(amount: bigint, decimals: number, maxFraction = 
   if (rem === BigInt(0)) return whole.toString();
   const fracStr = rem.toString().padStart(decimals, "0").slice(0, maxFraction).replace(/0+$/, "");
   return fracStr ? `${whole.toString()}.${fracStr}` : whole.toString();
+}
+
+export function selectTronConnectMode(hasInjected: boolean, mobile: boolean, inAppBrowser: boolean) {
+  return {
+    mode: hasInjected ? "injected" as const : "walletconnect" as const,
+    showDeepLink: !hasInjected && mobile && !inAppBrowser,
+  };
+}
+
+export function buildTronLinkDeepLink(url: string): string {
+  const param = JSON.stringify({ url, action: "open", protocol: "tronlink", version: "1.0" });
+  return `tronlinkoutside://pull.activity?param=${encodeURIComponent(param)}`;
+}
+
+export const SUNSWAP_SELECTORS = {
+  trxIn: "swapExactETHForTokens(uint256,address[],address,uint256)",
+  trxOut: "swapExactTokensForETH(uint256,uint256,address[],address,uint256)",
+  tokens: "swapExactTokensForTokens(uint256,uint256,address[],address,uint256)",
+  approve: "approve(address,uint256)",
+} as const;
+
+export interface SunSwapTemplate {
+  contractAddress: string;
+  functionSelector: string;
+  callValueSun: string;
+  feeLimitSun: number;
+  deadline: number;
+  path: string[];
+  amountInBase: string;
+  amountOutMinBase: string;
+  requiresApproval: boolean;
+  approvalToken: string | null;
+}
+
+function positiveUint(value: string) {
+  if (typeof value !== "string" || !/^[1-9]\d{0,77}$/.test(value) || BigInt(value) >= BigInt(2) ** BigInt(256)) {
+    throw new Error("Invalid base-unit amount");
+  }
+  return BigInt(value);
+}
+
+export function encodeSunSwapParams(t: SunSwapTemplate, owner: string): string {
+  const { functionSelector, path } = t;
+  const amount = encodeUint256Word(positiveUint(t.amountInBase));
+  if (functionSelector === SUNSWAP_SELECTORS.approve) {
+    return encodeAddressWord(SUNSWAP_V2_ROUTER) + amount;
+  }
+  const native = functionSelector === SUNSWAP_SELECTORS.trxIn;
+  if (!native && functionSelector !== SUNSWAP_SELECTORS.trxOut && functionSelector !== SUNSWAP_SELECTORS.tokens) {
+    throw new Error("Unsupported SunSwap selector");
+  }
+  if (!Array.isArray(path) || path.length < 2 || path.length > 3 || !Number.isSafeInteger(t.deadline)) {
+    throw new Error("Invalid swap path or deadline");
+  }
+  return [
+    native ? "" : amount,
+    encodeUint256Word(positiveUint(t.amountOutMinBase)),
+    encodeUint256Word(BigInt(native ? 128 : 160)),
+    encodeAddressWord(owner),
+    encodeUint256Word(BigInt(t.deadline)),
+    encodeUint256Word(BigInt(path.length)),
+    ...path.map(encodeAddressWord),
+  ].join("");
+}
+
+// Use the same checks before an injected build and at the public build endpoint.
+export function validateSunSwapTemplate(t: SunSwapTemplate, owner: string) {
+  const { functionSelector, contractAddress, path } = t;
+  const approval = functionSelector === SUNSWAP_SELECTORS.approve;
+  const native = functionSelector === SUNSWAP_SELECTORS.trxIn;
+  const wtrx = TRON_TOKENS.WTRX.address;
+  if (!Array.isArray(path) || path.length < 2 || path.length > 3 ||
+      path.some((address) => typeof address !== "string" || !TRON_ADDRESS_RE.test(address)) ||
+      typeof contractAddress !== "string" || !Number.isSafeInteger(t.deadline) ||
+      t.deadline <= Math.floor(Date.now() / 1000)) {
+    throw new Error("Invalid path or expired quote");
+  }
+  if (approval) {
+    if (!Object.hasOwn(TRON_TOKEN_BY_ADDRESS, contractAddress) ||
+        contractAddress !== t.approvalToken || contractAddress !== path[0]) {
+      throw new Error("Invalid approval token");
+    }
+  } else if (contractAddress !== SUNSWAP_V2_ROUTER ||
+      (native && path[0] !== wtrx) ||
+      (functionSelector === SUNSWAP_SELECTORS.trxOut && path[path.length - 1] !== wtrx)) {
+    throw new Error("Invalid router or path");
+  }
+  if (t.feeLimitSun !== 100_000_000 || t.callValueSun !== (native ? t.amountInBase : "0") ||
+      !Number.isSafeInteger(Number(t.callValueSun))) {
+    throw new Error("Invalid fee or call value");
+  }
+  return encodeSunSwapParams(t, owner);
 }

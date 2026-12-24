@@ -138,7 +138,7 @@ export function buildEvmPickerOptions<C extends PickerConnectorLike>(
   return options;
 }
 
-const IN_APP_UA = /MetaMaskMobile|Phantom|Solflare|Backpack|CoinbaseWallet|CoinbaseBrowser|Trust\b|TrustWallet|Rainbow|imToken|TokenPocket|OKApp|BitKeep|SafePal/i;
+const IN_APP_UA = /TronLink|MetaMaskMobile|Phantom|Solflare|Backpack|CoinbaseWallet|CoinbaseBrowser|Trust\b|TrustWallet|Rainbow|imToken|TokenPocket|OKApp|BitKeep|SafePal/i;
 
 /** Heuristic: wallet in-app browsers advertise themselves in the UA, or inject a provider on mobile. */
 export function detectInAppWalletBrowser(userAgent: string, mobile: boolean, hasInjectedProvider: boolean): boolean {
