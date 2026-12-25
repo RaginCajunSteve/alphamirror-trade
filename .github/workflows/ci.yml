@@ -57,32 +57,7 @@ jobs:
           AFTER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          if [ -n "$BEFORE_SHA" ] && ! echo "$BEFORE_SHA" | grep -Eq '^0+
-          if [ -n "$changed" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: React anti-pattern check (react-doctor)
-        if: steps.ui_changes.outputs.changed == 'true'
-        run: npx --yes react-doctor@latest .
-
-      - name: Run all JS tests
-        run: node scripts/run-js-tests.mjs
-
-      - name: Run Rust watcher tests
-        run: node scripts/run-rust-tests.mjs
-
-      - name: List background worker deploy coverage
-        run: node scripts/detect-background-worker-changes.mjs --list
-
-      - name: Report whether this change would redeploy background workers
-        env:
-          BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          AFTER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/detect-background-worker-changes.mjs
-; then
+          if [ -n "$BEFORE_SHA" ] && ! echo "$BEFORE_SHA" | grep -Eq '^0+$'; then
             changed=$(git diff --name-only "$BEFORE_SHA..$AFTER_SHA" -- app/ components/)
           else
             changed=$(git diff --name-only HEAD~1..HEAD -- app/ components/)
