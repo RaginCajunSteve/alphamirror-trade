@@ -1,0 +1,293 @@
+{
+  "now": 1700000000123,
+  "pages": [
+    [
+      {
+        "code": "000000",
+        "data": {
+          "data": [
+            {
+              "tag": "hot",
+              "address": "0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc",
+              "score": 2.5
+            },
+            {},
+            null
+          ]
+        }
+      },
+      {
+        "code": "000000",
+        "data": {
+          "data": [
+            {
+              "address": "0xacacacacacacacacacacacacacacacacacacacac"
+            },
+            {
+              "address": "invalid"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "code": "000000",
+        "data": {
+          "data": []
+        }
+      },
+      {
+        "code": "000000",
+        "data": {
+          "data": []
+        }
+      }
+    ],
+    [
+      {
+        "code": "000000",
+        "data": {
+          "data": [
+            {
+              "address": "AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb"
+            }
+          ]
+        }
+      },
+      {
+        "code": "000000",
+        "data": {
+          "data": []
+        }
+      }
+    ]
+  ],
+  "cases": [
+    [
+      "0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc",
+      [
+        "solana",
+        "base",
+        "bsc"
+      ],
+      {
+        "code": "000000",
+        "data": {
+          "list": [
+            {
+              "remainQty": " 2 ",
+              "symbol": "A",
+              "name": "Coin",
+              "price": "0.0625",
+              "contractAddress": "123",
+              "percentChange24h": "-12.5",
+              "riskLevel": "LOW"
+            },
+            {
+              "remainQty": "0.1",
+              "price": ""
+            },
+            {
+              "remainQty": 0
+            },
+            {
+              "remainQty": "NaN"
+            },
+            {
+              "remainQty": -1
+            }
+          ]
+        }
+      }
+    ],
+    [
+      "AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+      [],
+      {
+        "code": "000000",
+        "data": {
+          "list": [
+            {
+              "remainQty": 1,
+              "price": "2",
+              "symbol": "0"
+            },
+            {
+              "remainQty": 2,
+              "price": "2",
+              "symbol": "1"
+            },
+            {
+              "remainQty": 3,
+              "price": "2",
+              "symbol": "2"
+            },
+            {
+              "remainQty": 4,
+              "price": "2",
+              "symbol": "3"
+            },
+            {
+              "remainQty": 5,
+              "price": "2",
+              "symbol": "4"
+            },
+            {
+              "remainQty": 6,
+              "price": "2",
+              "symbol": "5"
+            },
+            {
+              "remainQty": 7,
+              "price": "2",
+              "symbol": "6"
+            },
+            {
+              "remainQty": 8,
+              "price": "2",
+              "symbol": "7"
+            },
+            {
+              "remainQty": 9,
+              "price": "2",
+              "symbol": "8"
+            },
+            {
+              "remainQty": 10,
+              "price": "2",
+              "symbol": "9"
+            },
+            {
+              "remainQty": 11,
+              "price": "2",
+              "symbol": "10"
+            },
+            {
+              "remainQty": 12,
+              "price": "2",
+              "symbol": "11"
+            },
+            {
+              "remainQty": 13,
+              "price": "2",
+              "symbol": "12"
+            },
+            {
+              "remainQty": 14,
+              "price": "2",
+              "symbol": "13"
+            },
+            {
+              "remainQty": 15,
+              "price": "2",
+              "symbol": "14"
+            },
+            {
+              "remainQty": 16,
+              "price": "2",
+              "symbol": "15"
+            },
+            {
+              "remainQty": 17,
+              "price": "2",
+              "symbol": "16"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      "0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc",
+      [
+        "ethereum"
+      ],
+      {
+        "code": "000000",
+        "data": {
+          "list": [
+            {
+              "remainQty": 1,
+              "price": "1e-7"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      "0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc",
+      [
+        "bsc"
+      ],
+      {
+        "code": "000000",
+        "data": {
+          "list": []
+        }
+      }
+    ],
+    [
+      "0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc",
+      [
+        "base"
+      ],
+      {
+        "code": "error"
+      }
+    ],
+    [
+      "0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc",
+      [
+        "polygon"
+      ],
+      {
+        "code": "000000",
+        "data": {
+          "list": []
+        }
+      }
+    ],
+    [
+      "invalid",
+      [
+        "bsc"
+      ],
+      {
+        "code": "000000",
+        "data": {
+          "list": []
+        }
+      }
+    ]
+  ],
+  "expected": [
+    {
+      "key": "binance-holdings:v1:8453:0xacacacacacacacacacacacacacacacacacacacac",
+      "value": "{\"at\":1700000000123,\"data\":{\"chain\":\"base\",\"chainId\":\"8453\",\"address\":\"0xacacacacacacacacacacacacacacacacacacacac\",\"holdings\":[{\"symbol\":\"A\",\"name\":\"Coin\",\"contractAddress\":\"123\",\"quantity\":2,\"priceUsd\":0.0625,\"valueUsd\":0.125,\"change24hPct\":-12.5,\"riskLevel\":\"LOW\"},{\"symbol\":\"?\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":0.1,\"priceUsd\":null,\"valueUsd\":null,\"change24hPct\":null,\"riskLevel\":null}],\"totalValueUsd\":0.13,\"fetchedAt\":\"2023-11-14T22:13:20.123Z\",\"source\":\"binance-web3\"}}",
+      "expiration_ttl": 259200
+    },
+    {
+      "key": "binance-holdings:v1:CT_501:AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+      "value": "{\"at\":1700000000123,\"data\":{\"chain\":\"solana\",\"chainId\":\"CT_501\",\"address\":\"AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb\",\"holdings\":[{\"symbol\":\"16\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":17,\"priceUsd\":2,\"valueUsd\":34,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"15\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":16,\"priceUsd\":2,\"valueUsd\":32,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"14\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":15,\"priceUsd\":2,\"valueUsd\":30,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"13\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":14,\"priceUsd\":2,\"valueUsd\":28,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"12\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":13,\"priceUsd\":2,\"valueUsd\":26,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"11\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":12,\"priceUsd\":2,\"valueUsd\":24,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"10\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":11,\"priceUsd\":2,\"valueUsd\":22,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"9\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":10,\"priceUsd\":2,\"valueUsd\":20,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"8\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":9,\"priceUsd\":2,\"valueUsd\":18,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"7\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":8,\"priceUsd\":2,\"valueUsd\":16,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"6\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":7,\"priceUsd\":2,\"valueUsd\":14,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"5\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":6,\"priceUsd\":2,\"valueUsd\":12,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"4\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":5,\"priceUsd\":2,\"valueUsd\":10,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"3\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":4,\"priceUsd\":2,\"valueUsd\":8,\"change24hPct\":null,\"riskLevel\":null},{\"symbol\":\"2\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":3,\"priceUsd\":2,\"valueUsd\":6,\"change24hPct\":null,\"riskLevel\":null}],\"totalValueUsd\":306,\"fetchedAt\":\"2023-11-14T22:13:20.123Z\",\"source\":\"binance-web3\"}}",
+      "expiration_ttl": 259200
+    },
+    {
+      "key": "binance-holdings:v1:1:0xacacacacacacacacacacacacacacacacacacacac",
+      "value": "{\"at\":1700000000123,\"data\":{\"chain\":\"ethereum\",\"chainId\":\"1\",\"address\":\"0xacacacacacacacacacacacacacacacacacacacac\",\"holdings\":[{\"symbol\":\"?\",\"name\":\"\",\"contractAddress\":\"\",\"quantity\":1,\"priceUsd\":1e-7,\"valueUsd\":1e-7,\"change24hPct\":null,\"riskLevel\":null}],\"totalValueUsd\":0,\"fetchedAt\":\"2023-11-14T22:13:20.123Z\",\"source\":\"binance-web3\"}}",
+      "expiration_ttl": 259200
+    },
+    {
+      "key": "binance-holdings:v1:56:0xacacacacacacacacacacacacacacacacacacacac",
+      "value": "{\"at\":1700000000123,\"data\":{\"chain\":\"bsc\",\"chainId\":\"56\",\"address\":\"0xacacacacacacacacacacacacacacacacacacacac\",\"holdings\":[],\"totalValueUsd\":0,\"fetchedAt\":\"2023-11-14T22:13:20.123Z\",\"source\":\"binance-web3\"}}",
+      "expiration_ttl": 259200
+    },
+    null,
+    null,
+    null
+  ],
+  "leaderboard": {
+    "key": "binance-bsc-leaderboard:v1",
+    "value": "{\"fetchedAt\":1700000000123,\"periods\":{\"30d\":[{\"tag\":\"hot\",\"address\":\"0xAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAcAc\",\"score\":2.5},{\"address\":\"invalid\"}],\"90d\":[],\"7d\":[{\"address\":\"AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb\"}]}}",
+    "expiration_ttl": 259200
+  }
+}

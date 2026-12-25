@@ -23,6 +23,8 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - run: npm ci
       - run: npm run lint
@@ -31,7 +33,7 @@ jobs:
       - name: Run all JS tests
         run: node scripts/run-js-tests.mjs
 
-      - name: Run Rust watcher tests
+      - name: Check and test Rust workspace
         run: node scripts/run-rust-tests.mjs
 
       - name: List background worker deploy coverage

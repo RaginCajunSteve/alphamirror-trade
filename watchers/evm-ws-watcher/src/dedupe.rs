@@ -100,7 +100,10 @@ mod tests {
         let k = DedupeKey::new("Optimism", "0xAA", "0x11");
 
         assert!(cache.insert_if_new_at(k.clone(), t0));
-        assert!(!cache.insert_if_new_at(DedupeKey::new("optimism", "0xaa", "0x11"), t0 + Duration::from_secs(30)));
+        assert!(!cache.insert_if_new_at(
+            DedupeKey::new("optimism", "0xaa", "0x11"),
+            t0 + Duration::from_secs(30)
+        ));
         assert!(cache.insert_if_new_at(k, t0 + Duration::from_secs(61)));
     }
 
@@ -109,10 +112,19 @@ mod tests {
         let mut cache = DedupeCache::new(Duration::from_secs(600), 2);
         let t0 = Instant::now();
         assert!(cache.insert_if_new_at(DedupeKey::new("base", "0x1", "0xa"), t0));
-        assert!(cache.insert_if_new_at(DedupeKey::new("base", "0x2", "0xa"), t0 + Duration::from_secs(1)));
-        assert!(cache.insert_if_new_at(DedupeKey::new("base", "0x3", "0xa"), t0 + Duration::from_secs(2)));
+        assert!(cache.insert_if_new_at(
+            DedupeKey::new("base", "0x2", "0xa"),
+            t0 + Duration::from_secs(1)
+        ));
+        assert!(cache.insert_if_new_at(
+            DedupeKey::new("base", "0x3", "0xa"),
+            t0 + Duration::from_secs(2)
+        ));
         assert_eq!(cache.len(), 2);
         // Oldest key (0x1) was evicted, so re-inserting it succeeds
-        assert!(cache.insert_if_new_at(DedupeKey::new("base", "0x1", "0xa"), t0 + Duration::from_secs(3)));
+        assert!(cache.insert_if_new_at(
+            DedupeKey::new("base", "0x1", "0xa"),
+            t0 + Duration::from_secs(3)
+        ));
     }
 }

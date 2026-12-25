@@ -1,0 +1,995 @@
+{
+  "address": "0xAbC",
+  "now": 1740000000,
+  "estimates": [
+    {
+      "input": {
+        "value": "0b1001",
+        "tokenDecimal": 0,
+        "tokenSymbol": "DAI"
+      },
+      "usd": 9
+    },
+    {
+      "input": {
+        "value": "0o11",
+        "tokenDecimal": 0,
+        "tokenSymbol": "DAI"
+      },
+      "usd": 9
+    },
+    {
+      "input": {
+        "value": "0XFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+        "tokenDecimal": 0,
+        "tokenSymbol": "DAI"
+      },
+      "usd": 1.157920892373162e+77
+    },
+    {
+      "input": {
+        "value": "0x20000000000001",
+        "tokenDecimal": 0,
+        "tokenSymbol": "DAI"
+      },
+      "usd": 9007199254740992
+    },
+    {
+      "input": {
+        "value": "0x20000000000003",
+        "tokenDecimal": 0,
+        "tokenSymbol": "DAI"
+      },
+      "usd": 9007199254740996
+    },
+    {
+      "input": {
+        "value": "0x800000000000040001",
+        "tokenDecimal": 0,
+        "tokenSymbol": "DAI"
+      },
+      "usd": 2.361183241434823e+21
+    },
+    {
+      "input": {},
+      "usd": 0
+    },
+    {
+      "input": {
+        "value": "-1",
+        "tokenSymbol": "ETH"
+      },
+      "usd": 0
+    },
+    {
+      "input": {
+        "tokenSymbol": "wEtH",
+        "value": "1000000000000000000"
+      },
+      "usd": 3500
+    },
+    {
+      "input": {
+        "tokenSymbol": "btc",
+        "value": "1000000",
+        "tokenDecimal": "8"
+      },
+      "usd": 1000
+    },
+    {
+      "input": {
+        "tokenSymbol": "ETH",
+        "value": "1000000000",
+        "chain": "solana"
+      },
+      "usd": 0
+    },
+    {
+      "input": {
+        "tokenSymbol": "SOL",
+        "value": "1000000000",
+        "chain": "solana",
+        "priceUsd": "125.5"
+      },
+      "usd": 125.5
+    },
+    {
+      "input": {
+        "contractAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "value": "2000000",
+        "tokenDecimal": 6,
+        "chain": "solana"
+      },
+      "usd": 2
+    },
+    {
+      "input": {
+        "contractAddress": "0x176211869ca2b568f2a7d4ee941e073a821ee1ff",
+        "value": "2500000",
+        "tokenDecimal": 6
+      },
+      "usd": 2.5
+    },
+    {
+      "input": {
+        "contractAddress": "0xCBB7C0000AB88B473B1F5AFD9EF808440EED33BF",
+        "value": "100000000",
+        "tokenDecimal": 8
+      },
+      "usd": 100000
+    },
+    {
+      "input": {
+        "contractAddress": "0xe5d7c2a44ffddf6b295a15c148167daaaf5cf34f",
+        "value": "330000000000000000"
+      },
+      "usd": 1155
+    },
+    {
+      "input": {
+        "contractAddress": "0x06efdbff2a14a7c8e15944d869061ffcD156d9c0",
+        "value": "1000000000000000000"
+      },
+      "usd": 0
+    },
+    {
+      "input": {
+        "tokenSymbol": "usdc.e",
+        "value": "5000000000000000000000000000000000000000",
+        "priceUsd": "bad"
+      },
+      "usd": 5e+21
+    },
+    {
+      "input": {
+        "tokenSymbol": "DAI",
+        "value": "0x20",
+        "tokenDecimal": "0",
+        "priceUsd": -1
+      },
+      "usd": 32
+    },
+    {
+      "input": {
+        "tokenSymbol": "USDT",
+        "value": 10,
+        "tokenDecimal": 0,
+        "priceUsd": 1.03
+      },
+      "usd": 10.3
+    }
+  ],
+  "groups": [
+    {
+      "transfers": [],
+      "chains": [],
+      "single": {
+        "wallet": "0xAbC",
+        "window": "30d",
+        "roi": 0,
+        "maxDrawdown": 0.01,
+        "riskAdjRoi": 0,
+        "winRate": 0,
+        "avgWinnerGain": 0,
+        "percentile": 0,
+        "tradeCount": 0,
+        "volumeUsd": 0,
+        "windowDays": 30,
+        "equityCurve": [],
+        "closedTrades": []
+      },
+      "all": {
+        "scores": {
+          "30d": {
+            "wallet": "0xAbC",
+            "window": "30d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 0
+          },
+          "90d": {
+            "wallet": "0xAbC",
+            "window": "90d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 0
+          },
+          "180d": {
+            "wallet": "0xAbC",
+            "window": "180d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 0
+          }
+        },
+        "equityCurve": {
+          "30d": [],
+          "90d": [],
+          "180d": []
+        },
+        "chainsActive": [],
+        "closedTrades90d": []
+      }
+    },
+    {
+      "transfers": [
+        {
+          "timeStamp": "1738272000",
+          "value": "1",
+          "tokenDecimal": 0,
+          "tokenSymbol": "unknown",
+          "chain": "",
+          "to": "0xabc"
+        }
+      ],
+      "chains": [],
+      "single": {
+        "wallet": "0xAbC",
+        "window": null,
+        "roi": 0,
+        "maxDrawdown": 0.01,
+        "riskAdjRoi": 0,
+        "winRate": 0,
+        "avgWinnerGain": 0,
+        "percentile": 0,
+        "tradeCount": 0,
+        "volumeUsd": 0,
+        "windowDays": 30,
+        "equityCurve": [
+          {
+            "date": "2025-01-20",
+            "cumulativePnlPct": 0
+          }
+        ],
+        "closedTrades": []
+      },
+      "all": {
+        "scores": {
+          "30d": {
+            "wallet": "0xAbC",
+            "window": "30d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 0
+          },
+          "90d": {
+            "wallet": "0xAbC",
+            "window": "90d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 0
+          },
+          "180d": {
+            "wallet": "0xAbC",
+            "window": "180d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 0
+          }
+        },
+        "equityCurve": {
+          "30d": [
+            {
+              "date": "2025-01-20",
+              "cumulativePnlPct": 0
+            }
+          ],
+          "90d": [
+            {
+              "date": "2024-11-21",
+              "cumulativePnlPct": 0
+            }
+          ],
+          "180d": [
+            {
+              "date": "2024-08-23",
+              "cumulativePnlPct": 0
+            }
+          ]
+        },
+        "chainsActive": [],
+        "closedTrades90d": []
+      }
+    },
+    {
+      "transfers": [
+        {
+          "timeStamp": "1737321600",
+          "value": "8",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1737408000",
+          "value": "9",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        }
+      ],
+      "chains": [
+        "base"
+      ],
+      "single": {
+        "wallet": "0xAbC",
+        "window": null,
+        "roi": 0,
+        "maxDrawdown": 0.01,
+        "riskAdjRoi": 0,
+        "winRate": 0,
+        "avgWinnerGain": 0,
+        "percentile": 0,
+        "tradeCount": 0,
+        "volumeUsd": 9,
+        "windowDays": 30,
+        "equityCurve": [
+          {
+            "date": "2025-01-20",
+            "cumulativePnlPct": 0
+          }
+        ],
+        "closedTrades": []
+      },
+      "all": {
+        "scores": {
+          "30d": {
+            "wallet": "0xAbC",
+            "window": "30d",
+            "roi": 0,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0,
+            "winRate": 0,
+            "avgWinnerGain": 0,
+            "percentile": 0,
+            "tradeCount": 0,
+            "volumeUsd": 9
+          },
+          "90d": {
+            "wallet": "0xAbC",
+            "window": "90d",
+            "roi": 0.125,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0.125,
+            "winRate": 1,
+            "avgWinnerGain": 0.125,
+            "percentile": 0,
+            "tradeCount": 1,
+            "volumeUsd": 17
+          },
+          "180d": {
+            "wallet": "0xAbC",
+            "window": "180d",
+            "roi": 0.125,
+            "maxDrawdown": 0.01,
+            "riskAdjRoi": 0.125,
+            "winRate": 1,
+            "avgWinnerGain": 0.125,
+            "percentile": 0,
+            "tradeCount": 1,
+            "volumeUsd": 17
+          }
+        },
+        "equityCurve": {
+          "30d": [
+            {
+              "date": "2025-01-20",
+              "cumulativePnlPct": 0
+            }
+          ],
+          "90d": [
+            {
+              "date": "2024-11-21",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-01-20",
+              "cumulativePnlPct": 0.125
+            }
+          ],
+          "180d": [
+            {
+              "date": "2024-08-23",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-01-20",
+              "cumulativePnlPct": 0.125
+            }
+          ]
+        },
+        "chainsActive": [
+          "base"
+        ],
+        "closedTrades90d": [
+          {
+            "pnlUsd": 1,
+            "pnlPct": 0.125,
+            "holdDays": 1,
+            "costUsd": 8,
+            "sellUsd": 9
+          }
+        ]
+      }
+    },
+    {
+      "transfers": [
+        {
+          "timeStamp": "1739913600",
+          "value": "30",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1724448000",
+          "value": "50",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1732224000",
+          "value": "90",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1724361600",
+          "value": "7",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "polygon",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1737408000",
+          "value": "10",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1738272000",
+          "value": "15",
+          "tokenDecimal": 0,
+          "tokenSymbol": "usdc",
+          "chain": "ethereum",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1738704000",
+          "value": "12",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1738963200",
+          "value": "60",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1739136000",
+          "value": "1000",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "ethereum",
+          "to": "0xabc",
+          "contractAddress": "0xaA"
+        },
+        {
+          "timeStamp": "1739308800",
+          "value": "50",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc",
+          "contractAddress": "0xAA"
+        },
+        {
+          "timeStamp": "1739827200",
+          "value": "5",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1739827200",
+          "value": "5",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1739913600",
+          "value": "8",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1739913600",
+          "value": "16",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        }
+      ],
+      "chains": [
+        "base",
+        "polygon",
+        "ethereum"
+      ],
+      "single": {
+        "wallet": "0xAbC",
+        "window": null,
+        "roi": 0.052986512524084775,
+        "maxDrawdown": 0.6368563685636857,
+        "riskAdjRoi": 0.08320009838888205,
+        "winRate": 0.5,
+        "avgWinnerGain": 2.3076923076923075,
+        "percentile": 0,
+        "tradeCount": 4,
+        "volumeUsd": 1211,
+        "windowDays": 30,
+        "equityCurve": [
+          {
+            "date": "2025-01-20",
+            "cumulativePnlPct": 0
+          },
+          {
+            "date": "2025-02-04",
+            "cumulativePnlPct": 0
+          },
+          {
+            "date": "2025-02-07",
+            "cumulativePnlPct": 1.88
+          },
+          {
+            "date": "2025-02-11",
+            "cumulativePnlPct": 0.045853658536585365
+          },
+          {
+            "date": "2025-02-18",
+            "cumulativePnlPct": 0.052986512524084775
+          }
+        ],
+        "closedTrades": [
+          {
+            "pnlUsd": 0,
+            "pnlPct": 0,
+            "holdDays": 5,
+            "costUsd": 12,
+            "sellUsd": 12
+          },
+          {
+            "pnlUsd": 47,
+            "pnlPct": 3.6153846153846154,
+            "holdDays": 8,
+            "costUsd": 13,
+            "sellUsd": 60
+          },
+          {
+            "pnlUsd": 0,
+            "pnlPct": 0,
+            "holdDays": 2,
+            "costUsd": 50,
+            "sellUsd": 50
+          },
+          {
+            "pnlUsd": 8,
+            "pnlPct": 1,
+            "holdDays": 0.1,
+            "costUsd": 8,
+            "sellUsd": 16
+          }
+        ]
+      },
+      "all": {
+        "scores": {
+          "30d": {
+            "wallet": "0xAbC",
+            "window": "30d",
+            "roi": 0.052986512524084775,
+            "maxDrawdown": 0.6368563685636857,
+            "riskAdjRoi": 0.08320009838888205,
+            "winRate": 0.5,
+            "avgWinnerGain": 2.3076923076923075,
+            "percentile": 0,
+            "tradeCount": 4,
+            "volumeUsd": 1211
+          },
+          "90d": {
+            "wallet": "0xAbC",
+            "window": "90d",
+            "roi": 0.052986512524084775,
+            "maxDrawdown": 0.6368563685636857,
+            "riskAdjRoi": 0.08320009838888205,
+            "winRate": 0.5,
+            "avgWinnerGain": 2.3076923076923075,
+            "percentile": 0,
+            "tradeCount": 4,
+            "volumeUsd": 1301
+          },
+          "180d": {
+            "wallet": "0xAbC",
+            "window": "180d",
+            "roi": 0.08731617647058823,
+            "maxDrawdown": 0.49956933677863913,
+            "riskAdjRoi": 0.1747828980730223,
+            "winRate": 0.6,
+            "avgWinnerGain": 1.8051282051282052,
+            "percentile": 0,
+            "tradeCount": 5,
+            "volumeUsd": 1351
+          }
+        },
+        "equityCurve": {
+          "30d": [
+            {
+              "date": "2025-01-20",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-04",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-07",
+              "cumulativePnlPct": 1.88
+            },
+            {
+              "date": "2025-02-11",
+              "cumulativePnlPct": 0.045853658536585365
+            },
+            {
+              "date": "2025-02-18",
+              "cumulativePnlPct": 0.052986512524084775
+            }
+          ],
+          "90d": [
+            {
+              "date": "2024-11-21",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-04",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-07",
+              "cumulativePnlPct": 1.88
+            },
+            {
+              "date": "2025-02-11",
+              "cumulativePnlPct": 0.045853658536585365
+            },
+            {
+              "date": "2025-02-18",
+              "cumulativePnlPct": 0.052986512524084775
+            }
+          ],
+          "180d": [
+            {
+              "date": "2024-08-23",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2024-11-21",
+              "cumulativePnlPct": 0.8
+            },
+            {
+              "date": "2025-02-04",
+              "cumulativePnlPct": 0.5333333333333333
+            },
+            {
+              "date": "2025-02-07",
+              "cumulativePnlPct": 1.16
+            },
+            {
+              "date": "2025-02-11",
+              "cumulativePnlPct": 0.08093023255813954
+            },
+            {
+              "date": "2025-02-18",
+              "cumulativePnlPct": 0.08731617647058823
+            }
+          ]
+        },
+        "chainsActive": [
+          "base",
+          "polygon",
+          "ethereum"
+        ],
+        "closedTrades90d": [
+          {
+            "pnlUsd": 0,
+            "pnlPct": 0,
+            "holdDays": 5,
+            "costUsd": 12,
+            "sellUsd": 12
+          },
+          {
+            "pnlUsd": 47,
+            "pnlPct": 3.6153846153846154,
+            "holdDays": 8,
+            "costUsd": 13,
+            "sellUsd": 60
+          },
+          {
+            "pnlUsd": 0,
+            "pnlPct": 0,
+            "holdDays": 2,
+            "costUsd": 50,
+            "sellUsd": 50
+          },
+          {
+            "pnlUsd": 8,
+            "pnlPct": 1,
+            "holdDays": 0.1,
+            "costUsd": 8,
+            "sellUsd": 16
+          }
+        ]
+      }
+    },
+    {
+      "transfers": [
+        {
+          "timeStamp": "1739568000",
+          "value": "9",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc",
+          "from": "0xAbC"
+        },
+        {
+          "timeStamp": "1739568000",
+          "value": "20",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1739654400",
+          "value": "3",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "elsewhere"
+        },
+        {
+          "timeStamp": "1739654400",
+          "value": "9",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "bsc",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": "1740000000",
+          "value": "80001",
+          "tokenDecimal": 4,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "to": "0xabc"
+        },
+        {
+          "timeStamp": "1740000000",
+          "value": "8",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        },
+        {
+          "timeStamp": 1740086400,
+          "value": "9",
+          "tokenDecimal": 0,
+          "tokenSymbol": "USDC",
+          "chain": "base",
+          "from": "0xabc"
+        }
+      ],
+      "chains": [
+        "base",
+        "bsc"
+      ],
+      "single": {
+        "wallet": "0xAbC",
+        "window": null,
+        "roi": 0.6470550173234275,
+        "maxDrawdown": 0.25882524220445763,
+        "riskAdjRoi": 2.4999687503906203,
+        "winRate": 0.5,
+        "avgWinnerGain": 1.2222222222222223,
+        "percentile": 0,
+        "tradeCount": 2,
+        "volumeUsd": 63.0001,
+        "windowDays": 30,
+        "equityCurve": [
+          {
+            "date": "2025-01-20",
+            "cumulativePnlPct": 0
+          },
+          {
+            "date": "2025-02-14",
+            "cumulativePnlPct": 1.2222222222222223
+          },
+          {
+            "date": "2025-02-19",
+            "cumulativePnlPct": 0.6470550173234275
+          }
+        ],
+        "closedTrades": [
+          {
+            "pnlUsd": 11,
+            "pnlPct": 1.2222222222222223,
+            "holdDays": 0.1,
+            "costUsd": 9,
+            "sellUsd": 20
+          },
+          {
+            "pnlUsd": 0,
+            "pnlPct": 0,
+            "holdDays": 0.1,
+            "costUsd": 8,
+            "sellUsd": 8
+          }
+        ]
+      },
+      "all": {
+        "scores": {
+          "30d": {
+            "wallet": "0xAbC",
+            "window": "30d",
+            "roi": 0.6470550173234275,
+            "maxDrawdown": 0.25882524220445763,
+            "riskAdjRoi": 2.4999687503906203,
+            "winRate": 0.5,
+            "avgWinnerGain": 1.2222222222222223,
+            "percentile": 0,
+            "tradeCount": 2,
+            "volumeUsd": 63.0001
+          },
+          "90d": {
+            "wallet": "0xAbC",
+            "window": "90d",
+            "roi": 0.6470550173234275,
+            "maxDrawdown": 0.25882524220445763,
+            "riskAdjRoi": 2.4999687503906203,
+            "winRate": 0.5,
+            "avgWinnerGain": 1.2222222222222223,
+            "percentile": 0,
+            "tradeCount": 2,
+            "volumeUsd": 63.0001
+          },
+          "180d": {
+            "wallet": "0xAbC",
+            "window": "180d",
+            "roi": 0.6470550173234275,
+            "maxDrawdown": 0.25882524220445763,
+            "riskAdjRoi": 2.4999687503906203,
+            "winRate": 0.5,
+            "avgWinnerGain": 1.2222222222222223,
+            "percentile": 0,
+            "tradeCount": 2,
+            "volumeUsd": 63.0001
+          }
+        },
+        "equityCurve": {
+          "30d": [
+            {
+              "date": "2025-01-20",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-14",
+              "cumulativePnlPct": 1.2222222222222223
+            },
+            {
+              "date": "2025-02-19",
+              "cumulativePnlPct": 0.6470550173234275
+            }
+          ],
+          "90d": [
+            {
+              "date": "2024-11-21",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-14",
+              "cumulativePnlPct": 1.2222222222222223
+            },
+            {
+              "date": "2025-02-19",
+              "cumulativePnlPct": 0.6470550173234275
+            }
+          ],
+          "180d": [
+            {
+              "date": "2024-08-23",
+              "cumulativePnlPct": 0
+            },
+            {
+              "date": "2025-02-14",
+              "cumulativePnlPct": 1.2222222222222223
+            },
+            {
+              "date": "2025-02-19",
+              "cumulativePnlPct": 0.6470550173234275
+            }
+          ]
+        },
+        "chainsActive": [
+          "base",
+          "bsc"
+        ],
+        "closedTrades90d": [
+          {
+            "pnlUsd": 11,
+            "pnlPct": 1.2222222222222223,
+            "holdDays": 0.1,
+            "costUsd": 9,
+            "sellUsd": 20
+          },
+          {
+            "pnlUsd": 0,
+            "pnlPct": 0,
+            "holdDays": 0.1,
+            "costUsd": 8,
+            "sellUsd": 8
+          }
+        ]
+      }
+    }
+  ]
+}

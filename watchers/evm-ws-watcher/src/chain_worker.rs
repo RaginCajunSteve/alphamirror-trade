@@ -129,7 +129,8 @@ async fn run_ws_session(
         }
     } else if let Ok(head) = fetch_block_number(&deps.http, &chain.http_url).await {
         *last_seen_block = Some(head);
-        deps.health.update(&chain.name, |h| h.last_block = Some(head));
+        deps.health
+            .update(&chain.name, |h| h.last_block = Some(head));
     }
 
     let mut ping_interval = tokio::time::interval(Duration::from_secs(deps.ws_ping_secs));
@@ -207,7 +208,8 @@ async fn backfill_gap(
         total_blocks = total_blocks.saturating_add(to_b - from_b + 1);
         process_logs(chain, deps, logs, Some(to_b), "backfill").await;
         *last_seen_block = Some(to_b);
-        deps.health.update(&chain.name, |h| h.last_block = Some(to_b));
+        deps.health
+            .update(&chain.name, |h| h.last_block = Some(to_b));
     }
     deps.health.update(&chain.name, |h| {
         h.backfill_blocks = h.backfill_blocks.saturating_add(total_blocks);
@@ -273,7 +275,8 @@ async fn handle_ws_text(
                     Ok(logs) => {
                         process_logs(chain, deps, logs, Some(to_b), "ws-head").await;
                         *last_seen_block = Some(to_b);
-                        deps.health.update(&chain.name, |h| h.last_block = Some(to_b));
+                        deps.health
+                            .update(&chain.name, |h| h.last_block = Some(to_b));
                     }
                     Err(err) => {
                         warn!(chain = %chain.name, from_b, to_b, error = %err, "eth_getLogs on newHead failed");

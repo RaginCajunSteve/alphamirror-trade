@@ -89,7 +89,10 @@ pub fn normalize_tx_hash(raw: &str) -> Option<String> {
 }
 
 pub fn parse_hex_u64(raw: &str) -> Option<u64> {
-    let stripped = raw.trim().strip_prefix("0x").or_else(|| raw.trim().strip_prefix("0X"))?;
+    let stripped = raw
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| raw.trim().strip_prefix("0X"))?;
     if stripped.is_empty() {
         return Some(0);
     }
@@ -183,7 +186,10 @@ mod tests {
     #[test]
     fn extracts_address_from_32_byte_topic() {
         let addr = "0x1111111111111111111111111111111111111111";
-        assert_eq!(extract_topic_address(&pad_addr(addr)).as_deref(), Some(addr));
+        assert_eq!(
+            extract_topic_address(&pad_addr(addr)).as_deref(),
+            Some(addr)
+        );
         assert_eq!(extract_topic_address("0x1234"), None);
     }
 
@@ -198,7 +204,11 @@ mod tests {
 
         let log = RpcLog {
             address: usdc.to_string(),
-            topics: vec![ERC20_TRANSFER_TOPIC.to_string(), pad_addr(alpha), pad_addr(pool)],
+            topics: vec![
+                ERC20_TRANSFER_TOPIC.to_string(),
+                pad_addr(alpha),
+                pad_addr(pool),
+            ],
             transaction_hash: Some(tx.clone()),
             block_number: Some("0x10".to_string()),
             log_index: Some("0x2".to_string()),
@@ -226,7 +236,11 @@ mod tests {
         // Incoming transfer (other -> alpha) is ignored to avoid spam/dust triggers
         let incoming = RpcLog {
             address: "0x0b2c639c533813f4aa9d7837caf62653d097ff85".to_string(),
-            topics: vec![ERC20_TRANSFER_TOPIC.to_string(), pad_addr(other), pad_addr(alpha)],
+            topics: vec![
+                ERC20_TRANSFER_TOPIC.to_string(),
+                pad_addr(other),
+                pad_addr(alpha),
+            ],
             transaction_hash: Some(tx.clone()),
             block_number: Some("0x10".to_string()),
             log_index: Some("0x1".to_string()),
@@ -237,7 +251,11 @@ mod tests {
         // Removed (reorged) log is ignored
         let removed = RpcLog {
             address: "0x0b2c639c533813f4aa9d7837caf62653d097ff85".to_string(),
-            topics: vec![ERC20_TRANSFER_TOPIC.to_string(), pad_addr(alpha), pad_addr(other)],
+            topics: vec![
+                ERC20_TRANSFER_TOPIC.to_string(),
+                pad_addr(alpha),
+                pad_addr(other),
+            ],
             transaction_hash: Some(tx),
             block_number: Some("0x10".to_string()),
             log_index: Some("0x1".to_string()),
@@ -257,7 +275,11 @@ mod tests {
 
         let log = RpcLog {
             address: pool.to_string(),
-            topics: vec![UNISWAP_V3_SWAP_TOPIC.to_string(), pad_addr(router), pad_addr(alpha)],
+            topics: vec![
+                UNISWAP_V3_SWAP_TOPIC.to_string(),
+                pad_addr(router),
+                pad_addr(alpha),
+            ],
             transaction_hash: Some(tx.clone()),
             block_number: Some("0x20".to_string()),
             log_index: Some("0x5".to_string()),
