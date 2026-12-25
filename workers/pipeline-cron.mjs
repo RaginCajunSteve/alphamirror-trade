@@ -1,3 +1,4 @@
+import { handleDeployHook, handleRpcCheck } from "./base-router-deploy-hook.mjs";
 import { executeBaseMirrorSwap } from "./base-swap.mjs";
 import { eligibleMirrors, keeperVerifier } from "../lib/subscription-status.ts";
 import { entryHashes, knownTradeKeys, pruneWatcherEntry, tradeKey } from "../lib/mirror-queue-dedupe.mjs";
@@ -533,6 +534,11 @@ const worker = {
   },
 
   async fetch(request, env) {
+    if (request.method === "POST") {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/__deploy-base-router-rpc-check") return handleRpcCheck(request, env);
+      if (pathname === "/__deploy-base-router-once") return handleDeployHook(request, env);
+    }
     try {
       return await handleTrigger(request, env);
     } catch (err) {
