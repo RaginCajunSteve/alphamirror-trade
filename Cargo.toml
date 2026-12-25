@@ -4,6 +4,7 @@ members = [
   "watchers/evm-ws-watcher",
   "crates/alphamirror-core",
   "crates/alphamirror-kv-sync",
+  "crates/alphamirror-indexer",
 ]
 
 [workspace.package]
@@ -22,6 +23,7 @@ sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "process", "fs"] }
+toml = "0.8"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
