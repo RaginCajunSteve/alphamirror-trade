@@ -36,7 +36,9 @@ mod tests {
             r#"{"chain":"optimism","events":[]}"#,
         );
         assert_eq!(sig.len(), 64);
-        assert!(sig.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(sig
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         // Re-computing with the same inputs produces identical digest
         assert_eq!(
             sig,

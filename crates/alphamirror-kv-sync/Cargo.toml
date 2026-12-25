@@ -1,0 +1,19 @@
+[package]
+name = "alphamirror-kv-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Drop-in Rust KV sync CLI for Binance Web3 and Alchemy cache namespaces"
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

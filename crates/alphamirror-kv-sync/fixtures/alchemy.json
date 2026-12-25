@@ -1,0 +1,43 @@
+{
+  "files": {
+    "block-ts:v1:eth:0x17": "2026-01-01T00:00:00.000Z",
+    "alchemy-xfer-cursor:v1:abc": "{\"v\":1,\"rows\":[\"é\"]}",
+    "block-ts:v1:empty": "",
+    "block-ts:v1:invalid key": "skip",
+    "other": "skip"
+  },
+  "stdout": "notice\n{\n  \"plain\": \"a\",\n  \"wrapped\": {\n    \"value\": \"b\",\n    \"metadata\": {}\n  },\n  \"object\": {\n    \"value\": {\n      \"z\": 1,\n      \"rows\": [\n        \"a b\",\n        true\n      ],\n      \"a\": {}\n    }\n  },\n  \"skip\": null,\n  \"extra\": 1,\n  \"missing\": {\n    \"value\": null\n  }\n}",
+  "values": {
+    "plain": "a",
+    "wrapped": "b",
+    "object": "{\"z\":1,\"rows\":[\"a b\",true],\"a\":{}}"
+  },
+  "entries": [
+    {
+      "key": "alchemy-xfer-cursor:v1:abc",
+      "value": "{\"v\":1,\"rows\":[\"é\"]}",
+      "expiration_ttl": 2592000
+    },
+    {
+      "key": "block-ts:v1:eth:0x17",
+      "value": "2026-01-01T00:00:00.000Z",
+      "expiration_ttl": 15552000
+    }
+  ],
+  "batches": [
+    [
+      {
+        "key": "alchemy-xfer-cursor:v1:abc",
+        "value": "{\"v\":1,\"rows\":[\"é\"]}",
+        "expiration_ttl": 2592000
+      }
+    ],
+    [
+      {
+        "key": "block-ts:v1:eth:0x17",
+        "value": "2026-01-01T00:00:00.000Z",
+        "expiration_ttl": 15552000
+      }
+    ]
+  ]
+}

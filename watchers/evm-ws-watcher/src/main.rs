@@ -61,7 +61,8 @@ async fn main() -> Result<()> {
     let wl_store = watchlist.clone();
     let mut wl_shutdown = shutdown_rx.clone();
     let watchlist_handle = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(wl_cfg.watchlist_refresh_secs));
+        let mut interval =
+            tokio::time::interval(Duration::from_secs(wl_cfg.watchlist_refresh_secs));
         interval.tick().await;
         loop {
             tokio::select! {
@@ -115,7 +116,11 @@ async fn refresh_watchlist_once(http: &Client, cfg: &WatcherConfig, store: &Watc
         match fetch_remote_watchlist(http, url, &cfg.watcher_secret).await {
             Ok(payload) => {
                 let count = store.replace_from_payload(payload);
-                info!(wallets = count, source = "remote", "refreshed active watchlist");
+                info!(
+                    wallets = count,
+                    source = "remote",
+                    "refreshed active watchlist"
+                );
                 return;
             }
             Err(err) => {

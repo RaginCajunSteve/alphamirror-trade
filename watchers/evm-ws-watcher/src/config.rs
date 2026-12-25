@@ -79,7 +79,9 @@ fn default_max_backfill() -> u64 {
 }
 
 fn parse_env_u64(key: &str) -> Option<u64> {
-    env::var(key).ok().and_then(|v| v.trim().parse::<u64>().ok())
+    env::var(key)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
 }
 
 fn parse_env_usize(key: &str) -> Option<usize> {
@@ -225,7 +227,9 @@ impl WatcherConfig {
 
 fn validate_ws_url(chain: &str, url: &str) -> Result<()> {
     if !url.starts_with("wss://") && !url.starts_with("ws://") {
-        return Err(anyhow!("chain {chain}: ws_url must start with wss:// or ws://"));
+        return Err(anyhow!(
+            "chain {chain}: ws_url must start with wss:// or ws://"
+        ));
     }
     Ok(())
 }

@@ -48,11 +48,7 @@ impl HealthState {
     }
 
     pub fn snapshot_json(&self, watchlist: &WatchlistStore) -> String {
-        let chains = self
-            .chains
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default();
+        let chains = self.chains.read().map(|g| g.clone()).unwrap_or_default();
         let any_connected = chains.values().any(|c| c.connected);
         let body = serde_json::json!({
             "ok": true,

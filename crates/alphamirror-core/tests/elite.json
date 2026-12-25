@@ -1,0 +1,685 @@
+{
+  "wallets": [
+    {
+      "address": "MIX",
+      "chainsActive": [
+        "polygon",
+        "base"
+      ],
+      "strategy": {
+        "chainWeights": {
+          "bsc": 0.5,
+          "base": 0.5
+        },
+        "archetype": "test"
+      },
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 1
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "MIX"
+    },
+    {
+      "address": "mix",
+      "chainsActive": [
+        "base"
+      ],
+      "strategy": {
+        "chainWeights": {
+          "base": 1.3
+        },
+        "archetype": "test"
+      },
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.7505,
+          "riskAdjRoi": 0.8,
+          "roi": 1.00005
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "mix"
+    },
+    {
+      "address": "C",
+      "chainsActive": [
+        "bsc"
+      ],
+      "strategy": {
+        "chainWeights": {
+          "base": 0.05,
+          "bsc": 0.95
+        },
+        "archetype": "test"
+      },
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.74,
+          "riskAdjRoi": 1,
+          "roi": 0.7
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "C"
+    },
+    {
+      "address": "D",
+      "chainsActive": [],
+      "strategy": {
+        "chainWeights": {
+          "base": 0.051,
+          "ethereum": 0.8
+        },
+        "archetype": "test"
+      },
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0.5
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "D"
+    },
+    {
+      "address": "E",
+      "chainsActive": [
+        "polygon",
+        "base"
+      ],
+      "strategy": {
+        "chainWeights": {
+          "bsc": -0.1,
+          "polygon": 0
+        },
+        "archetype": "test"
+      },
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0.4
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "E"
+    },
+    {
+      "address": "F",
+      "chainsActive": null,
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 2,
+          "roi": 0.4
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "F"
+    },
+    {
+      "address": "G",
+      "chainsActive": [
+        "scroll"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0.4
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "G"
+    },
+    {
+      "address": "H",
+      "chainsActive": [
+        "scroll"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0.4
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "H"
+    },
+    {
+      "address": "I",
+      "chainsActive": [
+        "scroll"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0.4
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "I"
+    },
+    {
+      "address": "J",
+      "chainsActive": [
+        "scroll"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0.4
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "J"
+    },
+    {
+      "address": "K",
+      "chainsActive": [
+        "base"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 4,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 9
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "K"
+    },
+    {
+      "address": "L",
+      "chainsActive": [
+        "base"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 99.999,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 8
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "L"
+    },
+    {
+      "address": "M",
+      "chainsActive": [
+        "base"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": 0
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "M"
+    },
+    {
+      "address": "N",
+      "chainsActive": [
+        "base"
+      ],
+      "scores": {
+        "90d": {
+          "tradeCount": 5,
+          "volumeUsd": 100,
+          "winRate": 0.75,
+          "riskAdjRoi": 1,
+          "roi": -1
+        },
+        "30d": {
+          "percentile": 13
+        }
+      },
+      "label": "N"
+    }
+  ],
+  "checks": [
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "bsc",
+      "boost": 1.0935,
+      "metrics": {
+        "roi": 1.0935,
+        "riskAdjRoi": 1.0935,
+        "boost": 1.0935
+      },
+      "eliteDiff": -0.19999999999999996,
+      "roiDiff": -0.19999999999999996,
+      "rankDiff": 0.5940843750000002
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "base",
+      "boost": 1.6875,
+      "metrics": {
+        "roi": 1.6875843750000001,
+        "riskAdjRoi": 1.35,
+        "boost": 1.6875
+      },
+      "eliteDiff": -0.010499999999999954,
+      "roiDiff": -0.30005000000000015,
+      "rankDiff": -1.1772843750000002
+    },
+    {
+      "base": true,
+      "elite": false,
+      "leaderboard": true,
+      "primary": "bsc",
+      "boost": 0.729,
+      "metrics": {
+        "roi": 0.5103,
+        "riskAdjRoi": 0.729,
+        "boost": 0.729
+      },
+      "eliteDiff": 0.010000000000000009,
+      "roiDiff": -0.19999999999999996,
+      "rankDiff": -0.003924999999999956
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "ethereum",
+      "boost": 1.01275,
+      "metrics": {
+        "roi": 0.506375,
+        "riskAdjRoi": 1.01275,
+        "boost": 1.01275
+      },
+      "eliteDiff": 0,
+      "roiDiff": -0.09999999999999998,
+      "rankDiff": 0.033625000000000016
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "base",
+      "boost": 1.35,
+      "metrics": {
+        "roi": 0.54,
+        "riskAdjRoi": 1.35,
+        "boost": 1.35
+      },
+      "eliteDiff": 1,
+      "roiDiff": 1,
+      "rankDiff": -0.14
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "base",
+      "boost": 1,
+      "metrics": {
+        "roi": 0.4,
+        "riskAdjRoi": 2,
+        "boost": 1
+      },
+      "eliteDiff": -1,
+      "roiDiff": -1,
+      "rankDiff": -1
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "scroll",
+      "boost": 1,
+      "metrics": {
+        "roi": 0.4,
+        "riskAdjRoi": 1,
+        "boost": 1
+      },
+      "eliteDiff": 0,
+      "roiDiff": 0,
+      "rankDiff": 0
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "scroll",
+      "boost": 1,
+      "metrics": {
+        "roi": 0.4,
+        "riskAdjRoi": 1,
+        "boost": 1
+      },
+      "eliteDiff": 0,
+      "roiDiff": 0,
+      "rankDiff": 0
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "scroll",
+      "boost": 1,
+      "metrics": {
+        "roi": 0.4,
+        "riskAdjRoi": 1,
+        "boost": 1
+      },
+      "eliteDiff": 0,
+      "roiDiff": 0,
+      "rankDiff": 0
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": true,
+      "primary": "scroll",
+      "boost": 1,
+      "metrics": {
+        "roi": 0.4,
+        "riskAdjRoi": 1,
+        "boost": 1
+      },
+      "eliteDiff": 0,
+      "roiDiff": 8.6,
+      "rankDiff": 11.75
+    },
+    {
+      "base": false,
+      "elite": false,
+      "leaderboard": false,
+      "primary": "base",
+      "boost": 1.35,
+      "metrics": {
+        "roi": 12.15,
+        "riskAdjRoi": 1.35,
+        "boost": 1.35
+      },
+      "eliteDiff": 0,
+      "roiDiff": -1,
+      "rankDiff": -1.3499999999999996
+    },
+    {
+      "base": false,
+      "elite": false,
+      "leaderboard": false,
+      "primary": "base",
+      "boost": 1.35,
+      "metrics": {
+        "roi": 10.8,
+        "riskAdjRoi": 1.35,
+        "boost": 1.35
+      },
+      "eliteDiff": 0,
+      "roiDiff": -8,
+      "rankDiff": -10.8
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": false,
+      "primary": "base",
+      "boost": 1.35,
+      "metrics": {
+        "roi": 0,
+        "riskAdjRoi": 1.35,
+        "boost": 1.35
+      },
+      "eliteDiff": 0,
+      "roiDiff": -1,
+      "rankDiff": -1.35
+    },
+    {
+      "base": true,
+      "elite": true,
+      "leaderboard": false,
+      "primary": "base",
+      "boost": 1.35,
+      "metrics": {
+        "roi": -1.35,
+        "riskAdjRoi": 1.35,
+        "boost": 1.35
+      },
+      "eliteDiff": 0,
+      "roiDiff": 2,
+      "rankDiff": 2.4435000000000002
+    }
+  ],
+  "cases": [
+    {
+      "size": 20,
+      "count": 14,
+      "period": "90d",
+      "expected": [
+        [
+          1,
+          100
+        ],
+        [
+          4,
+          89
+        ],
+        [
+          3,
+          78
+        ],
+        [
+          2,
+          67
+        ],
+        [
+          6,
+          56
+        ],
+        [
+          5,
+          44
+        ],
+        [
+          7,
+          33
+        ],
+        [
+          8,
+          22
+        ]
+      ]
+    },
+    {
+      "size": 1,
+      "count": 14,
+      "period": "90d",
+      "expected": [
+        [
+          1,
+          100
+        ],
+        [
+          4,
+          89
+        ],
+        [
+          3,
+          78
+        ],
+        [
+          2,
+          67
+        ],
+        [
+          6,
+          56
+        ]
+      ]
+    },
+    {
+      "size": 8,
+      "min": [
+        [
+          "base",
+          2
+        ],
+        [
+          "bsc",
+          2
+        ]
+      ],
+      "max": [
+        [
+          "base",
+          1
+        ]
+      ],
+      "count": 14,
+      "period": "90d",
+      "expected": [
+        [
+          1,
+          100
+        ],
+        [
+          3,
+          89
+        ],
+        [
+          2,
+          78
+        ],
+        [
+          6,
+          67
+        ],
+        [
+          7,
+          56
+        ]
+      ]
+    },
+    {
+      "size": 5,
+      "min": [],
+      "max": [],
+      "count": 14,
+      "period": "90d",
+      "expected": [
+        [
+          1,
+          100
+        ],
+        [
+          4,
+          89
+        ],
+        [
+          2,
+          78
+        ],
+        [
+          3,
+          67
+        ],
+        [
+          6,
+          56
+        ]
+      ]
+    },
+    {
+      "size": 0,
+      "min": [],
+      "max": [],
+      "count": 14,
+      "period": "90d",
+      "expected": []
+    },
+    {
+      "size": 20,
+      "count": 1,
+      "period": "90d",
+      "expected": [
+        [
+          0,
+          100
+        ]
+      ]
+    },
+    {
+      "size": 20,
+      "count": 0,
+      "period": "90d",
+      "expected": []
+    },
+    {
+      "size": 20,
+      "count": 14,
+      "period": "180d",
+      "expected": []
+    }
+  ]
+}
