@@ -1,0 +1,22 @@
+title = "alphamirror-trade gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public Stripe publishable keys and public client config in wrangler"
+regexes = [
+  '''pk_(live|test)_[A-Za-z0-9]{20,}''',
+]
+paths = [
+  '''wrangler.*.jsonc$''',
+]
+
+[[allowlists]]
+description = "Public EVM contract addresses, skill doc examples, example env files, and test fixtures"
+paths = [
+  '''lib/lowest-cost/evm-direct-dex.ts$''',
+  '''.agents/skills/.*/references/.*.md$''',
+  '''tests/.*.test.mjs$''',
+  '''.env.example$''',
+]

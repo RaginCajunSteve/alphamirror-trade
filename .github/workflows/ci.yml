@@ -24,9 +24,78 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Install gitleaks and ast-grep
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" | tar -xz -C "$HOME/.local/bin" gitleaks
+          curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/0.51.4/app-x86_64-unknown-linux-gnu.zip" -o /tmp/ast-grep.zip
+          unzip -q -o /tmp/ast-grep.zip ast-grep -d "$HOME/.local/bin"
+          rm -f /tmp/ast-grep.zip
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Secret scan (gitleaks)
+        run: gitleaks detect --source . --no-git --redact --config .gitleaks.toml
+
+      - name: AST guardrail rules (ast-grep)
+        run: ast-grep scan --config .ast-grep/sgconfig.yml .
+
       - run: npm ci
       - run: npm run lint
       - run: npx tsc --noEmit -p .
+
+      - name: Fast JS/TS anti-slop lint on changed files (oxlint)
+        env:
+          BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/run-oxlint-changed.mjs
+
+      - name: Check if React UI files changed
+        id: ui_changes
+        env:
+          BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BEFORE_SHA" ] && ! echo "$BEFORE_SHA" | grep -Eq '^0+
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: React anti-pattern check (react-doctor)
+        if: steps.ui_changes.outputs.changed == 'true'
+        run: npx --yes react-doctor@latest .
+
+      - name: Run all JS tests
+        run: node scripts/run-js-tests.mjs
+
+      - name: Run Rust watcher tests
+        run: node scripts/run-rust-tests.mjs
+
+      - name: List background worker deploy coverage
+        run: node scripts/detect-background-worker-changes.mjs --list
+
+      - name: Report whether this change would redeploy background workers
+        env:
+          BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/detect-background-worker-changes.mjs
+; then
+            changed=$(git diff --name-only "$BEFORE_SHA..$AFTER_SHA" -- app/ components/)
+          else
+            changed=$(git diff --name-only HEAD~1..HEAD -- app/ components/)
+          fi
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: React anti-pattern check (react-doctor)
+        if: steps.ui_changes.outputs.changed == 'true'
+        run: npx --yes react-doctor@latest .
 
       - name: Run all JS tests
         run: node scripts/run-js-tests.mjs
