@@ -1,0 +1,13 @@
+id: no-rust-prod-unwrap
+language: Rust
+severity: warning
+message: "Avoid .unwrap() / .expect() in production Rust code; propagate errors with ? or handle explicitly."
+files:
+  - "**/watchers/**/src/**/*.rs"
+ignores:
+  - "**/tests/**"
+  - "**/*_test.rs"
+rule:
+  any:
+    - pattern: $EXPR.unwrap()
+    - pattern: $EXPR.expect($$$ARGS)

@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "oxc/no-accumulating-spread": "error",
+    "no-empty": "error",
+    "no-var": "error",
+    "eqeqeq": "warn",
+    "no-unused-vars": "warn"
+  },
+  "ignorePatterns": [
+    ".next/**",
+    ".open-next/**",
+    ".wrangler/**",
+    "node_modules/**",
+    "out/**",
+    "watchers/**/target/**",
+    "target/**",
+    ".agents/**"
+  ]
+}

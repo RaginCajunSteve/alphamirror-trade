@@ -1,0 +1,10 @@
+id: no-workflow-or-true-inline
+language: Yaml
+severity: error
+message: "Do not mask CI or deploy step failures with '|| true' in GitHub Actions workflows (RULES.md: Deploy conditions)."
+files:
+  - "**/.github/workflows/*.yml"
+  - "**/.github/workflows/*.yaml"
+rule:
+  kind: plain_scalar
+  regex: '\|\|\s*true\b'
