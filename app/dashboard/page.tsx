@@ -96,12 +96,16 @@ function dashboardStatusMessage(
 }
 
 function TransactionLink({ execution }: { execution: MirrorExecution }) {
+  const tron = execution.chain === "tron";
+  const txHash = execution.txHash || (tron ? execution.alphaTxHash : undefined);
+  if (!txHash) return null;
   const explorer = getExecutionChainConfig(execution.chain)?.viemChain.blockExplorers?.default.url;
-  if (!explorer || !execution.txHash) return null;
+  if (!tron && !explorer) return null;
+  const href = tron ? `https://tronscan.org/#/transaction/${txHash}` : `${explorer}/tx/${txHash}`;
   return (
-    <a href={`${explorer}/tx/${execution.txHash}`} target="_blank" rel="noopener noreferrer"
+    <a href={href} target="_blank" rel="noopener noreferrer"
       className="font-mono text-accent hover:underline">
-      {formatAddress(execution.txHash)} ↗
+      {tron && execution.mode === "paper" && "Source trade · "}{formatAddress(txHash)} ↗
     </a>
   );
 }
@@ -617,7 +621,7 @@ function Dashboard({ address }: { address: string }) {
                   {formatAddress(e.alphaWallet)}
                 </Link>
                 <span className="text-muted">
-                  {e.chain === "xrpl" ? "XRPL" : e.chain === "stellar" ? "Stellar" : e.chain} · {e.mode}
+                  {e.chain === "xrpl" ? "XRPL" : e.chain === "stellar" ? "Stellar" : e.chain === "tron" ? "TRON" : e.chain} · {e.mode}
                   {e.chain === "xrpl" && e.mode === "paper" && (
                     <span className="ml-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-300">
                       Paper / Simulated — no on-chain XRPL transaction
@@ -630,7 +634,7 @@ function Dashboard({ address }: { address: string }) {
                   </span>
                   </>}
                 </span>
-                {e.txHash && <TransactionLink execution={e} />}
+                <TransactionLink execution={e} />
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs capitalize ${statusBadgeClass(e.status)}`}
                   title={executionStatusHelp(e.status, e.chain)}

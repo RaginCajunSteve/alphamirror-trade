@@ -9,6 +9,7 @@ import { XrplCopyPanel } from "@/components/XrplCopyPanel";
 import { StellarCopyPanel } from "@/components/StellarCopyPanel";
 import { EvmDirectDexPanel } from "@/components/EvmDirectDexPanel";
 import { TronDirectDexPanel } from "@/components/TronDirectDexPanel";
+import { TronPaperMirrorPanel } from "@/components/TronPaperMirrorPanel";
 import { isDirectDexChain, type DirectDexChain } from "@/lib/lowest-cost/evm-direct-dex";
 import { getWalletBasicFromIndexer } from "@/lib/indexer/leaderboard";
 import { findBinanceBscWallet } from "@/lib/indexer/binance-bsc-leaderboard";
@@ -102,6 +103,7 @@ export default async function CopyWalletPage({
             ← Back to wallet
           </Link>
         </div>
+        <TronPaperMirrorPanel alphaAddress={address} />
         <TronDirectDexPanel alphaAddress={address} />
       </div>
       <LegalNotice action="connecting your wallet or signing a transaction" />

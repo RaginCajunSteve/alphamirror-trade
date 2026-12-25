@@ -41,6 +41,7 @@ export const NATIVE_SYMBOL = {
   linea: "ETH",
   avalanche: "AVAX",
   scroll: "ETH",
+  tron: "TRX",
 };
 
 function round(value, digits) {

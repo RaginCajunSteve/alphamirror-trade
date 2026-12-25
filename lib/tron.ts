@@ -1,3 +1,5 @@
+import { sha256 } from "viem";
+
 const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 export const TRONGRID_BASE = "https://api.trongrid.io";
@@ -124,6 +126,8 @@ export function tronBase58ToAbiHex20(address: string): string | null {
   if (!TRON_ADDRESS_RE.test(trimmed)) return null;
   const decoded = base58Decode(trimmed);
   if (!decoded || decoded.length !== 25 || decoded[0] !== 0x41) return null;
+  const checksum = sha256(sha256(decoded.subarray(0, 21), "bytes"), "bytes");
+  if (!decoded.subarray(21).every((byte, i) => byte === checksum[i])) return null;
   let hex = "";
   for (let i = 1; i < 21; i++) {
     hex += decoded[i].toString(16).padStart(2, "0");

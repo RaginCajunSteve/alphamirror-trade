@@ -105,6 +105,7 @@ export interface MirrorExecution {
   platformFeeUsd: number;
   timestamp: string;
   txHash?: string;
+  alphaTxHash?: string;
   buyToken?: string;
   sellAmountUsdc?: string; // Raw token units serialized for JSON
   buyAmount?: string;
